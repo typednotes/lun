@@ -14,7 +14,7 @@
   <a href="https://github.com/typednotes/lun/pkgs/container/lun"><img src="https://img.shields.io/badge/ghcr.io-typednotes%2Flun-blue?logo=docker" alt="Docker image"></a>
   <a href="https://github.com/typednotes/lun/tags"><img src="https://img.shields.io/github/v/tag/typednotes/lun?label=version&sort=semver" alt="Version"></a>
   <a href="https://lean-lang.org/"><img src="https://img.shields.io/badge/Lean-v4.36.0-blue" alt="Lean v4.36.0"></a>
-   <a href="https://github.com/typednotes/linen"><img src="https://img.shields.io/badge/built%20on-linen%20v5.0.0-c9b896" alt="Built on linen v5.0.0"></a>
+   <a href="https://github.com/typednotes/linen"><img src="https://img.shields.io/badge/built%20on-linen%20v5.1.0-c9b896" alt="Built on linen v5.1.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
 </p>
 
@@ -29,7 +29,7 @@ fetches the project, checks every signature and every graph, compiles it, and
 serves it over HTTP or stdin/stdout. Graph execution is **stateless**: a call
 accepts inputs and optional previous state, and returns changed intermediate/sink
 values, updated JSON state, and `nextCallAt`. The caller persists that state in
-its database and schedules further calls. Compiled code stays loaded in warm workers. This checkout uses Linen 5.0.0.
+its database and schedules further calls. Compiled code stays loaded in warm workers. This checkout uses Linen 5.1.0.
 
 **New to Lun? Read the [illustrated user guide](docs/user-guide.md)** for the
 build/run mental model, SVG figures, and a verified cookbook of CLI, HTTP,
@@ -401,6 +401,7 @@ Signatures and graph programs are Lean text, parsed as exactly one term each
 | Route | |
 |---|---|
 | `GET /_health` | `200 ok` |
+| `POST /v0/cell-graphs/{name}` | run an operator-registered precompiled Linen graph over its events |
 | `POST /v0/builds` | submit a build; `202` + status while it runs, `200` if that build is already ready |
 | `GET /v0/builds/{id}` | status: `state` (`queued`, `fetching`, `building`, `ready`, `failed`), `error`, `diagnostics`, and once ready `functions` and `graphs` (each graph's inputs, nodes, sources and sinks) |
 | `GET /v0/builds/{id}/log` | the build log |
@@ -529,6 +530,8 @@ LUN_WORKDIR=/tmp/lun LUN_TOKEN=… LUN_LIAISON_URL=http://localhost:8080 lake ex
 | `LUN_CELL_SIGNING_KEY` | — | full compiler OpenPGP signing fingerprint; required for DAG builds |
 | `LUN_CELL_SIGNING_HOME` | — | existing, isolated compiler GnuPG home; required for DAG builds |
 | `LUN_CELL_KEYRING` | — | trusted compiler public keyring; required for DAG builds/execution |
+| `LUN_CELL_GRAPH_DIR` | — | operator-owned directory of precompiled Linen plans |
+| `LUN_CELL_GRAPH_KEYRING` | — | trusted public keyring for registered Linen plans |
 | `LUN_PACKAGE_CACHE` | — | pre-built linen checkouts, `{cache}/linen/{rev}` |
 | `LUN_ID_SALT` | random for HTTP; persisted for CLI | salt for build ids; set it for HTTP so ids (and ready builds) survive restarts |
 | `LUN_ALLOW_LOCAL` | enabled by `cli` | `1`: accept folders, `file://` repositories and path dependencies for local development |
@@ -564,7 +567,7 @@ docker run --rm -p 8080:8080 -v lun:/var/lib/lun \
 ```
 
 The image carries the Lean toolchain and a package cache of linen
-(`LINEN_REF` uses the pinned Linen 5.0.0 release commit) pre-built for what functions need, so a build
+(`LINEN_REF` uses the pinned Linen 5.1.0 release commit) pre-built for what functions need, so a build
 compiles only the project and its functions. To build it locally:
 `docker build -t lun .` (or `podman build`).
 

@@ -68,10 +68,22 @@ def main (args : List String) : IO UInt32 := do
       compiler.check
       pure (some compiler)
     | _, _, _ => throw (IO.userError "set LUN_CELL_SIGNING_KEY, LUN_CELL_SIGNING_HOME and LUN_CELL_KEYRING together")
+  let token ← (IO.getEnv "LUN_TOKEN").map (·.filter (!·.isEmpty))
+  let portableGraphs ← match ← IO.getEnv "LUN_CELL_GRAPH_DIR", ← IO.getEnv "LUN_CELL_GRAPH_KEYRING" with
+    | none, none => pure none
+    | some directory, some keyring => do
+      unless cli || token.isSome do
+        throw (IO.userError "precompiled graph HTTP access requires LUN_TOKEN")
+      unless ← (System.FilePath.mk directory).isDir do
+        throw (IO.userError "LUN_CELL_GRAPH_DIR must be an existing directory")
+      unless ← (System.FilePath.mk keyring).pathExists do
+        throw (IO.userError "LUN_CELL_GRAPH_KEYRING must be an existing keyring")
+      pure (some {directory := ⟨directory⟩, keyring := ⟨keyring⟩} : Option Lun.PortableGraph.Config)
+    | _, _ => throw (IO.userError "set LUN_CELL_GRAPH_DIR and LUN_CELL_GRAPH_KEYRING together")
   let cfg : Lun.Config :=
     { workdir := workdir
       liaisonUrl := ← IO.getEnv "LUN_LIAISON_URL"
-      token := (← IO.getEnv "LUN_TOKEN").filter (!·.isEmpty)
+      token
       buildTimeoutMs := ← secondsEnv "LUN_BUILD_TIMEOUT" 3600
       fetchTimeoutMs := ← secondsEnv "LUN_FETCH_TIMEOUT" 600
       callTimeoutMs := ← secondsEnv "LUN_CALL_TIMEOUT" 60
@@ -80,6 +92,7 @@ def main (args : List String) : IO UInt32 := do
       allowLocal
       liaisonSdkPath
       cellCompiler
+      portableGraphs
       salt }
   let builder ← Lun.Builder.new cfg
   builder.recover

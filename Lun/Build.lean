@@ -46,6 +46,7 @@ import Linen.System.Process
 import Lun.Fetch
 import Lun.Local
 import Lun.WorkerCache
+import Lun.PortableGraph
 
 namespace Lun
 
@@ -73,6 +74,8 @@ structure Config where
   liaisonSdkPath : Option FilePath := none
   /-- Required for builds containing DAGs. Keys are selected by the operator. -/
   cellCompiler : Option Cell.Compiler := none
+  /-- Read-only operator registry of precompiled Linen graph plans. -/
+  portableGraphs : Option PortableGraph.Config := none
   salt : String
 
 /-- Build and driver processes do not inherit service credentials. Runtime

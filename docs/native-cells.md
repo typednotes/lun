@@ -9,6 +9,28 @@ For a runnable authoring-to-execution example, follow
 
 ![Checked declarations become signed native packages. Each graph step verifies its pins before sending fresh authority to scoped workers.](figures/native-cells.svg)
 
+## Externally compiled observable graphs
+
+Set `LUN_CELL_GRAPH_DIR` to an operator-owned directory containing Linen
+`ReactivePlan` JSON files and `LUN_CELL_GRAPH_KEYRING` to a trusted compiler
+keyring. HTTP additionally requires `LUN_TOKEN`. Send JSON to
+`POST /v0/cell-graphs/{name}` with an `events` array of `{subject,time,value}`
+records. This route uses already compiled, signed positional JSON-RPC cells
+and returns their observable trace. It does not create a Lun build or need a
+compiler signing key. Clients cannot choose the package locations, keyring,
+pins, or profile. Replace a named plan atomically to make the new selection
+available on the next request. Runs already in progress keep their admitted
+worker bytes and pins. To exercise the endpoint and hot-loading with offline
+fixtures, run these commands from the Lun checkout with Linen next to it:
+
+```sh
+(cd ../linen && lake build --wfail linen cell-integration cell-unary-fixture)
+mkdir -p output
+python3 ../linen/Integration/cell_portable.py ../linen/.lake/build/bin/linen --output output/cell-pipeline
+lake build --wfail lun
+python3 test/portable_cells.py .lake/build/bin/lun output/cell-pipeline
+```
+
 ## Compilation and pinning
 
 The build request still declares `functions` and `graphs`. After checking the
