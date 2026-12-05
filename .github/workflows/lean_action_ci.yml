@@ -82,7 +82,7 @@ jobs:
       - name: Precompiled Linen graph hot-loading
         if: matrix.name == 'core'
         run: |
-          lake -d linen build --wfail linen cell-integration cell-unary-fixture
+          (cd linen && lake build --wfail linen cell-integration cell-unary-fixture)
           python3 linen/Integration/cell_portable.py linen/.lake/build/bin/linen --output "$RUNNER_TEMP/lun-portable-cells"
           python3 lun/test/portable_cells.py lun/.lake/build/bin/lun "$RUNNER_TEMP/lun-portable-cells"
       - name: Temporary filesystem regressions

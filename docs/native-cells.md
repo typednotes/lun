@@ -24,7 +24,7 @@ worker bytes and pins. To exercise the endpoint and hot-loading with offline
 fixtures, run these commands from the Lun checkout with Linen next to it:
 
 ```sh
-lake -d ../linen build --wfail linen cell-integration cell-unary-fixture
+(cd ../linen && lake build --wfail linen cell-integration cell-unary-fixture)
 mkdir -p output
 python3 ../linen/Integration/cell_portable.py ../linen/.lake/build/bin/linen --output output/cell-pipeline
 lake build --wfail lun
