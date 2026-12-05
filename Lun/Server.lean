@@ -8,6 +8,7 @@
   | `GET /v0/builds/{id}` | the build's status: state, diagnostics, and once ready its functions and graphs |
   | `GET /v0/builds/{id}/log` | the build's log (`text/plain`) |
   | `POST /v0/builds/{id}/functions/{name}` | the function's service: `{"input": x}` → `{"output": y}`, `{"inputs": [x, …]}` → `{"outputs": [...]}` |
+  | `POST /v0/cell-graphs/{name}` | run an operator-registered precompiled Linen graph over its JSON events |
   | `POST /v0/builds/{id}/graphs/{name}` | stateless graph step: `{"state": …, "inputs": {…}}` → `{"state", "nodes", "changed", "nextCallAt"}` |
 
   Errors are `{"error": message}`. When `LUN_TOKEN` is set every route but
@@ -29,7 +30,8 @@ def maxBodyBytes : Nat := Api.maxBodyBytes
 /-- The statuses lun answers with. -/
 def statusOf : Nat → Network.HTTP.Types.Status
   | 200 => status200 | 201 => status201 | 202 => status202 | 400 => status400 | 401 => status401
-  | 403 => status403 | 404 => status404 | 409 => status409 | 502 => status502 | 504 => status504
+  | 403 => status403 | 404 => status404 | 409 => status409 | 422 => status422
+  | 502 => status502 | 504 => status504
   | _ => status500
 
 private def json (code : Nat) (body : Json) : Network.WebApp.Response :=

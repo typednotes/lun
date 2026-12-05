@@ -37,3 +37,11 @@
   modifying trusted compiler outputs. Signatures attest compiler outputs, not
   a general process sandbox. Host libraries, native FFI and compiler isolation
   remain trusted. Local source snapshots may reference local dependency paths.
+- **S6. Precompiled graph registry.** An operator can register a Linen
+  reactive plan by placing a regular `<name>.json` file in the configured
+  directory. `POST /v0/cell-graphs/{name}` accepts a batch of events and returns
+  the observable trace using the precompiled workers. HTTP requires a bearer
+  token. Events cannot select worker packages or trust roots. Lun reads the
+  plan anew on each call, so atomic replacement applies to subsequent calls.
+  Missing plans return 404, malformed event inputs return 400, and plan load
+  or verification failures return 422.

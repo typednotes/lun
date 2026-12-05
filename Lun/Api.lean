@@ -33,6 +33,18 @@ def dispatch (b : Builder) (method : String) (path : List String)
   | ["_health"] =>
     if get then return { status := 200, body := "ok", text := true }
     else return error 404 "not found"
+  | ["v0", "cell-graphs", name] =>
+    unless post && System.Git.Repository.isSegment name do return error 404 "not found"
+    let some registry := b.cfg.portableGraphs | return error 404 "not found"
+    let events ← match parseRequestJson body >>= (·.getObjValAs? (List System.Cell.Event) "events") with
+      | .ok events => pure events
+      | .error msg => return error 400 s!"expected a graph event list: {msg}"
+    try
+      let some plan ← registry.load name | return error 404 "no such precompiled graph"
+      return { status := 200, body := ← plan.run events registry.keyring }
+    catch e =>
+      IO.eprintln s!"lun: precompiled graph {name}: {e}"
+      return error 422 "the registered cell graph could not be run"
   | ["v0", "builds"] =>
     unless post do return error 404 "not found"
     let json ← match parseRequestJson body with

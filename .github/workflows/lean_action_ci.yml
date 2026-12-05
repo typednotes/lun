@@ -20,7 +20,7 @@ jobs:
         run: python3 test/lode_dag.py
       # linen's native build dependencies (it builds its FFI as a dependency),
       # from linen's own list at the version lun requires.
-      - uses: typednotes/linen/.github/actions/setup-native-deps@bcfec9a81d6e738ecb273f89e2102b4712d8e160
+      - uses: typednotes/linen/.github/actions/setup-native-deps@83f8df26d9f6c85fde89f58e28b3ce9f86ae7768
         with:
           keyring: false
       - uses: leanprover/lean-action@v1
@@ -66,9 +66,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: typednotes/linen
-          ref: ${{ vars.LINEN_E2E_REF || 'bcfec9a81d6e738ecb273f89e2102b4712d8e160' }}
+          ref: ${{ vars.LINEN_E2E_REF || '83f8df26d9f6c85fde89f58e28b3ce9f86ae7768' }}
           path: linen
-      - uses: typednotes/linen/.github/actions/setup-native-deps@bcfec9a81d6e738ecb273f89e2102b4712d8e160
+      - uses: typednotes/linen/.github/actions/setup-native-deps@83f8df26d9f6c85fde89f58e28b3ce9f86ae7768
         with:
           keyring: false
       - run: sudo apt-get install -y jq gnupg
@@ -79,6 +79,12 @@ jobs:
       - run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Run ${{ matrix.name }}
         run: python3 lun/test/cell_compiler.py -- ${{ matrix.command }}
+      - name: Precompiled Linen graph hot-loading
+        if: matrix.name == 'core'
+        run: |
+          lake -d linen build --wfail linen cell-integration cell-unary-fixture
+          python3 linen/Integration/cell_portable.py linen/.lake/build/bin/linen --output "$RUNNER_TEMP/lun-portable-cells"
+          python3 lun/test/portable_cells.py lun/.lake/build/bin/lun "$RUNNER_TEMP/lun-portable-cells"
       - name: Temporary filesystem regressions
         if: matrix.name == 'core'
         run: uv run lun/test/temporary_test.py "$RUNNER_TEMP"
