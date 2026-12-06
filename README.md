@@ -14,7 +14,7 @@
   <a href="https://github.com/typednotes/lun/pkgs/container/lun"><img src="https://img.shields.io/badge/ghcr.io-typednotes%2Flun-blue?logo=docker" alt="Docker image"></a>
   <a href="https://github.com/typednotes/lun/tags"><img src="https://img.shields.io/github/v/tag/typednotes/lun?label=version&sort=semver" alt="Version"></a>
   <a href="https://lean-lang.org/"><img src="https://img.shields.io/badge/Lean-v4.36.0-blue" alt="Lean v4.36.0"></a>
-   <a href="https://github.com/typednotes/linen"><img src="https://img.shields.io/badge/built%20on-linen%20v5.1.0-c9b896" alt="Built on linen v5.1.0"></a>
+   <a href="https://github.com/typednotes/linen"><img src="https://img.shields.io/badge/built%20on-linen%20v5.2.0-c9b896" alt="Built on linen v5.2.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
 </p>
 
@@ -29,7 +29,7 @@ fetches the project, checks every signature and every graph, compiles it, and
 serves it over HTTP or stdin/stdout. Graph execution is **stateless**: a call
 accepts inputs and optional previous state, and returns changed intermediate/sink
 values, updated JSON state, and `nextCallAt`. The caller persists that state in
-its database and schedules further calls. Compiled code stays loaded in warm workers. This checkout uses Linen 5.1.0.
+its database and schedules further calls. Compiled code stays loaded in warm workers. This checkout uses Linen 5.2.0.
 
 **New to Lun? Read the [illustrated user guide](docs/user-guide.md)** for the
 build/run mental model, SVG figures, and a verified cookbook of CLI, HTTP,
@@ -567,7 +567,7 @@ docker run --rm -p 8080:8080 -v lun:/var/lib/lun \
 ```
 
 The image carries the Lean toolchain and a package cache of linen
-(`LINEN_REF` uses the pinned Linen 5.1.0 release commit) pre-built for what functions need, so a build
+(`LINEN_REF` uses the pinned Linen 5.2.0 release commit) pre-built for what functions need, so a build
 compiles only the project and its functions. To build it locally:
 `docker build -t lun .` (or `podman build`).
 

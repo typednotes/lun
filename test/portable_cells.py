@@ -54,6 +54,10 @@ with tempfile.TemporaryDirectory(prefix="lun-precompiled-graph-") as temporary:
         second = request()
         assert second["status"] == 200, second
         verify(second["body"])
+        select("increment-archive.json")
+        archived = request()
+        assert archived["status"] == 200, archived
+        verify(archived["body"])
         cli.stdin.close()
         assert cli.wait(timeout=10) == 1  # includes the intentional bad pin
 
