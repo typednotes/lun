@@ -24,7 +24,7 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 
 ### Changed
 
-- Pin the runner, image cache and examples to [Linen 5.2.0](https://github.com/typednotes/linen/releases/tag/v5.2.0).
+- Pin the runner, image cache and examples to [Linen 5.3.0](https://github.com/typednotes/linen/releases/tag/v5.3.0).
 
 - Strip non-runtime ELF symbols when linking Linux drivers to keep native cell
   payloads within Linen's 128 MiB bound; retain loader/dynamic symbols.

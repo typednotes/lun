@@ -14,8 +14,8 @@ signature) and one per **graph** of functions (a program in linen's
 inputs, receives changed values, updated state and `nextCallAt`, persists state
 in its database, and schedules further calls. Lun retains compiled code in warm
 workers, never execution records. See `README.md` and `docs/user-guide.md`.
-This checkout uses Linen 5.2.0 and Liaison's pure 0.6.0 SDK. The release set below records the earlier whole-pipeline verification.
-The working tree requires **Linen 5.2.0 / Lean 4.36.0**. DAG computation
+This checkout uses Linen 5.3.0 and Liaison's pure 0.6.0 SDK. The release set below records the earlier whole-pipeline verification.
+The working tree requires **Linen 5.3.0 / Lean 4.36.0**. DAG computation
 placements execute pinned, signed native cells (`stateless-cells-v5`); configure
 `LUN_CELL_SIGNING_KEY`, `LUN_CELL_SIGNING_HOME` and `LUN_CELL_KEYRING`. See
 `docs/native-cells.md` and `Lun/Cell/SPEC.md`. Old artifacts/state require rebuilding.
