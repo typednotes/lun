@@ -7,7 +7,7 @@ open System Lake DSL
 -- statically into every executable already.
 
 -- Native cell admission and execution use Linen's shared signed package format.
-require linen from git "https://github.com/typednotes/linen" @ "15bbf04869775d0830242b5a6f321ff5e39d4386"
+require linen from git "https://github.com/typednotes/linen" @ "8699cfee4bccf92beea3d347ab95db26cb58593b"
 
 -- For `Liaison.Wire` only: liaison's wire format (`POST /v0/egress`), the
 -- module liaison's own server parses with. It is pure and imports none of

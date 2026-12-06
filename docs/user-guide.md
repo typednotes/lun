@@ -9,7 +9,7 @@ the state, database, and scheduler; Lun owns compilation and execution.
 This guide explains that workflow from the user's side. It includes a
 [complete runnable cookbook](../Examples/guide/README.md), rather than requiring
 you to assemble all the snippets yourself. The examples target this checkout's
-CLI/HTTP API and Linen 5.2.0 native cell runtime.
+CLI/HTTP API and Linen 5.3.0 native cell runtime.
 
 Graph builds require an operator-provisioned compiler signing key and public
 trust root. Every computation then executes a pinned, verified native cell.
@@ -197,7 +197,7 @@ defaultTargets = ["Tutorial"]
 [[require]]
 name = "linen"
 git = "https://github.com/typednotes/linen"
-rev = "15bbf04869775d0830242b5a6f321ff5e39d4386"
+rev = "8699cfee4bccf92beea3d347ab95db26cb58593b"
 
 [[lean_lib]]
 name = "Tutorial"
