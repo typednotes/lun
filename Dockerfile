@@ -7,7 +7,7 @@
 # LINEN_REF (`ci/native-deps/apt.txt`).
 #
 #   podman build -t lun .
-#   podman build --build-arg LINEN_REF=83f8df26d9f6c85fde89f58e28b3ce9f86ae7768 -t lun .
+#   podman build --build-arg LINEN_REF=15bbf04869775d0830242b5a6f321ff5e39d4386 -t lun .
 #
 # LINEN_REF is the linen version pre-built into the package cache. Projects
 # locked to that exact revision start from it; any other revision builds its
@@ -15,7 +15,7 @@
 # shared signed native cell format and owned worker clients.
 
 FROM docker.io/library/ubuntu:24.04 AS base
-ARG LINEN_REF=83f8df26d9f6c85fde89f58e28b3ce9f86ae7768
+ARG LINEN_REF=15bbf04869775d0830242b5a6f321ff5e39d4386
 ADD https://raw.githubusercontent.com/typednotes/linen/${LINEN_REF}/ci/native-deps/apt.txt /tmp/linen-apt.txt
 RUN apt-get update && apt-get install -y --no-install-recommends \
       tar gzip python3 gnupg $(sed 's/#.*//' /tmp/linen-apt.txt) \
@@ -40,7 +40,7 @@ RUN lake build lun
 
 # ── The package cache: linen, built for the driver runtime's imports ─────────
 FROM base AS cache
-ARG LINEN_REF=83f8df26d9f6c85fde89f58e28b3ce9f86ae7768
+ARG LINEN_REF=15bbf04869775d0830242b5a6f321ff5e39d4386
 WORKDIR /warm
 RUN cp /tmp/lean-toolchain lean-toolchain \
     && printf '%s\n' \

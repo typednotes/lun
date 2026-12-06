@@ -9,6 +9,11 @@ For a runnable authoring-to-execution example, follow
 
 ![Checked declarations become signed native packages. Each graph step verifies its pins before sending fresh authority to scoped workers.](figures/native-cells.svg)
 
+Lun accepts a Linen `.cell` ZIP as a local package location in a precompiled
+plan. Keep the same independently selected manifest pin and runtime profile
+when replacing a package directory with its archive.
+[Linen Cell archives](https://github.com/typednotes/linen/blob/v5.2.0/docs/cell-packages.md#exchange-a-signed-package-as-a-cell-file).
+
 ## Externally compiled observable graphs
 
 Set `LUN_CELL_GRAPH_DIR` to an operator-owned directory containing Linen

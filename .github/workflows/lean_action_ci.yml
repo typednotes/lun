@@ -20,7 +20,7 @@ jobs:
         run: python3 test/lode_dag.py
       # linen's native build dependencies (it builds its FFI as a dependency),
       # from linen's own list at the version lun requires.
-      - uses: typednotes/linen/.github/actions/setup-native-deps@83f8df26d9f6c85fde89f58e28b3ce9f86ae7768
+      - uses: typednotes/linen/.github/actions/setup-native-deps@15bbf04869775d0830242b5a6f321ff5e39d4386
         with:
           keyring: false
       - uses: leanprover/lean-action@v1
@@ -66,9 +66,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: typednotes/linen
-          ref: ${{ vars.LINEN_E2E_REF || '83f8df26d9f6c85fde89f58e28b3ce9f86ae7768' }}
+          ref: ${{ vars.LINEN_E2E_REF || '15bbf04869775d0830242b5a6f321ff5e39d4386' }}
           path: linen
-      - uses: typednotes/linen/.github/actions/setup-native-deps@83f8df26d9f6c85fde89f58e28b3ce9f86ae7768
+      - uses: typednotes/linen/.github/actions/setup-native-deps@15bbf04869775d0830242b5a6f321ff5e39d4386
         with:
           keyring: false
       - run: sudo apt-get install -y jq gnupg

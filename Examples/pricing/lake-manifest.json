@@ -1,20 +1,16 @@
 {"version": "1.3.0",
  "packagesDir": ".lake/packages",
- "packages": [
-  {
-   "url": "https://github.com/typednotes/linen",
+ "packages":
+ [{"url": "https://github.com/typednotes/linen",
    "type": "git",
    "subDir": null,
    "scope": "",
-   "rev": "83f8df26d9f6c85fde89f58e28b3ce9f86ae7768",
+   "rev": "15bbf04869775d0830242b5a6f321ff5e39d4386",
    "name": "linen",
    "manifestFile": "lake-manifest.json",
-   "inputRev": "83f8df26d9f6c85fde89f58e28b3ce9f86ae7768",
+   "inputRev": "15bbf04869775d0830242b5a6f321ff5e39d4386",
    "inherited": false,
-   "configFile": "lakefile.lean"
-  }
- ],
+   "configFile": "lakefile.lean"}],
  "name": "pricing",
  "lakeDir": ".lake",
- "fixedToolchain": false
-}
+ "fixedToolchain": false}

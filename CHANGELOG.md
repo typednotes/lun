@@ -10,7 +10,8 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 ### Added
 
 - Run operator-registered, precompiled Linen graphs with a hot-loadable
-  plan and observable results, without a Lun build.
+  plan and observable results, without a Lun build. Plans can reference signed
+  ZIP `.cell` files directly.
 
 - DAG computations execute compiler-signed native cell packages through Linen's
   owned workers, with manifest pins, independent source/ABI/codec checks, typed
@@ -23,7 +24,7 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 
 ### Changed
 
-- Pin the runner, image cache and examples to [Linen 5.1.0](https://github.com/typednotes/linen/releases/tag/v5.1.0).
+- Pin the runner, image cache and examples to [Linen 5.2.0](https://github.com/typednotes/linen/releases/tag/v5.2.0).
 
 - Strip non-runtime ELF symbols when linking Linux drivers to keep native cell
   payloads within Linen's 128 MiB bound; retain loader/dynamic symbols.
