@@ -41,7 +41,7 @@ def dispatch (b : Builder) (method : String) (path : List String)
       | .error msg => return error 400 s!"expected a graph event list: {msg}"
     try
       let some plan ← registry.load name | return error 404 "no such precompiled graph"
-      return { status := 200, body := ← plan.run events registry.keyring }
+      return { status := 200, body := ← registry.run plan events }
     catch e =>
       IO.eprintln s!"lun: precompiled graph {name}: {e}"
       return error 422 "the registered cell graph could not be run"
