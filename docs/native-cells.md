@@ -36,6 +36,22 @@ lake build --wfail lun
 python3 test/portable_cells.py .lake/build/bin/lun output/cell-pipeline
 ```
 
+## Digest-addressed packages and typed wiring
+
+Set `LUN_CELL_PACKAGE_DIR` to an operator-owned directory containing
+`<manifest-sha256>.cell` variants. A locked plan can omit explicit package
+locations for these pins. The resolver selects the exact file and Linen still
+checks the lock, signature, runtime requirements and worker bytes. A missing
+or incompatible variant fails admission.
+
+Trusted Lean hosts can use `Lun.PortableGraph.Config.admit` and
+`Lun.TypedGraph.withCell` to bind a dependent `Codecs sig` to the admitted
+worker. `Lun.TypedGraph.call` takes an observable of the exact input type and
+receives each result at its original input. Use a typed conversion or a
+separate adapter Cell where the downstream interface differs. The checker can
+elaborate graph wiring separately from its workers. The portable JSON endpoint
+checks graph structure and package admission and carries JSON events.
+
 ## Compilation and pinning
 
 The build request still declares `functions` and `graphs`. After checking the

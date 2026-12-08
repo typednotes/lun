@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -22,6 +23,9 @@ with tempfile.TemporaryDirectory(prefix="lun-precompiled-graph-") as temporary:
     query = dict(method="POST", path="/v0/cell-graphs/increment", body=dict(events=events))
     env = dict(os.environ, LUN_WORKDIR=str(scratch / "work"), LUN_TOKEN="test-portable-cells",
                LUN_CELL_GRAPH_DIR=str(plan_dir), LUN_CELL_GRAPH_KEYRING=str(fixtures / "compiler.gpg"))
+    packages = scratch / "packages"
+    packages.mkdir()
+    env["LUN_CELL_PACKAGE_DIR"] = str(packages)
     for key in ("LUN_CELL_SIGNING_KEY", "LUN_CELL_SIGNING_HOME", "LUN_CELL_KEYRING"):
         env.pop(key, None)
 
@@ -58,6 +62,18 @@ with tempfile.TemporaryDirectory(prefix="lun-precompiled-graph-") as temporary:
         archived = request()
         assert archived["status"] == 200, archived
         verify(archived["body"])
+        locked = json.loads((fixtures / "locked-plan.json").read_text())
+        selected = locked["closure"]["packages"].pop()
+        plan = locked
+        publish()
+        assert request()["status"] == 422  # Missing exact package from the store.
+        original = json.loads((fixtures / "increment-archive.json").read_text())
+        assert original["pin"] == selected["pin"]
+        archive = Path(original["location"])
+        shutil.copyfile(archive, packages / (selected["pin"] + ".cell"))
+        cached = request()
+        assert cached["status"] == 200, cached
+        verify(cached["body"])
         cli.stdin.close()
         assert cli.wait(timeout=10) == 1  # includes the intentional bad pin
 

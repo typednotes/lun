@@ -45,3 +45,8 @@
   plan anew on each call, so atomic replacement applies to subsequent calls.
   Missing plans return 404, malformed event inputs return 400, and plan load
   or verification failures return 422.
+
+- **S7. Locked portable and typed graphs.** An operator can resolve omitted
+  package locations in a lock to `<manifest-sha256>.cell` files in the configured
+  store. Admission verifies the same pins and signatures. The typed Lean runner
+  binds codecs to an admitted worker and exposes its result at the actual input.

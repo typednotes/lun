@@ -78,7 +78,10 @@ def main (args : List String) : IO UInt32 := do
         throw (IO.userError "LUN_CELL_GRAPH_DIR must be an existing directory")
       unless ← (System.FilePath.mk keyring).pathExists do
         throw (IO.userError "LUN_CELL_GRAPH_KEYRING must be an existing keyring")
-      pure (some {directory := ⟨directory⟩, keyring := ⟨keyring⟩} : Option Lun.PortableGraph.Config)
+      let packages := (← IO.getEnv "LUN_CELL_PACKAGE_DIR").map System.FilePath.mk
+      if let some packages := packages then
+        unless ← packages.isDir do throw (IO.userError "LUN_CELL_PACKAGE_DIR must be an existing directory")
+      pure (some {directory := ⟨directory⟩, keyring := ⟨keyring⟩, packages} : Option Lun.PortableGraph.Config)
     | _, _ => throw (IO.userError "set LUN_CELL_GRAPH_DIR and LUN_CELL_GRAPH_KEYRING together")
   let cfg : Lun.Config :=
     { workdir := workdir

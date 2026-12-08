@@ -10,3 +10,4 @@ import LunTest.Lun.BuildTest
 import LunTest.Lun.WorkerCacheTest
 import LunTest.Lun.ServerTest
 import LunTest.Lun.CliTest
+import LunTest.Lun.TypedGraphTest
