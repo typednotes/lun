@@ -1,8 +1,8 @@
 # Arithmetic graph benchmark: compiled process cache
 
-The before/after sections below are historical (before `stateless-producers-v4`
-replaced the session API). The current harness compares fresh `graph` calls with
-`stateful` calls carrying caller-owned state; it also checks warm-worker lifecycle behavior.
+These are historical measurements. The before/after comparison predates
+`stateless-producers-v4`; the last run compares fresh graph calls with calls
+carrying caller-owned state and checks warm-worker lifecycle behavior.
 
 Measured on 2026-10-03, macOS arm64, 16 logical CPUs, for
 `Nat + Nat → Eff [] Nat`. Each run has 300 calls per mode/concurrency,
@@ -41,7 +41,7 @@ its low median; it is not a steady-state scaling curve. Session QPS includes
 setup/deletion, whereas latency samples cover only evaluated updates. Each client
 uses an independent session and an HTTPConnection object which reconnects if needed.
 
-## Current: stateless graph steps with caller-owned state
+## Stateless graph steps with caller-owned state
 
 Measured on 2026-10-04 on the same macOS arm64 host, with four workers and
 `stateless-producers-v4`. Each mode/concurrency has 100 validated calls;
@@ -63,19 +63,9 @@ its median is 1.52 ms, but p99 is 287.80 ms and aggregate throughput is
 state object; no execution records or session files are written by Lun. The run
 also passes the abrupt-parent worker cleanup assertion.
 
-Reproduce this smaller current run with:
-
-```sh
-uv run test/benchmark.py --temp-root /approved/scratch --requests 100 --concurrency 1 4 --worker-count 4
-```
-
-## Reproduce and lifecycle checks
-
-```sh
-uv run test/benchmark.py --temp-root /approved/scratch --requests 300 --worker-count 4
-```
-
-The script verifies every arithmetic result and asserts that driver workers stop
+The [historical measurement harness](https://github.com/typednotes/lun/blob/b52f832def82fc5fcc3cf2bc8db3026567c488f1/test/benchmark.py)
+used 100 requests at concurrencies 1 and 4 with four workers for this run.
+It verified every arithmetic result and asserted that driver workers stop
 after terminating their parent runner. The final run passed that abrupt-parent
 cleanup check. Lean and real compiled fixtures additionally verify bounded
 framing/correlation, actor separation, fresh authority/trace context, timeout

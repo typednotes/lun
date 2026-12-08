@@ -41,7 +41,7 @@ def spec : BuildSpec :=
 def input : Input := { spec, projectDir := "/work/src", packageName := "proj", toolchain := "leanprover/lean4:v4.34.0\n" }
 
 #guard (files input).map (·.1) ==
-  [ "lakefile.toml", "lean-toolchain", "LunDriver/Runtime.lean", "LunDriver/temporary.py", "Lun/Cell.lean", "LunDriver/Functions.lean"
+  [ "lakefile.lean", "lean-toolchain", "LunDriver/Runtime.lean", "LunDriver/temporary.c", "Lun/Cell.lean", "LunDriver/Functions.lean"
   , "LunDriver/Main.lean", "LunDriver/Functions/F0.lean", "LunDriver/Functions/F1.lean", "LunDriver/Graphs/G0.lean" ]
 
 #guard functionSource [] spec.functions[0]! ==
@@ -61,8 +61,8 @@ def input : Input := { spec, projectDir := "/work/src", packageName := "proj", t
 #guard graphProgramStart ["P"] spec.graphs[0]! == (4, 23)
 #guard (((graphSource [] spec.graphs[0]!).splitOn "\n")[2]!.drop 23).toString == "do"
 
-#guard has (lakefileSource input) "path = \"/work/src\""
-#guard has (lakefileSource input) "name = \"proj\""
+#guard has (lakefileSource input) "require \"proj\" from \"/work/src\""
+#guard has (lakefileSource input) "moreLinkObjs := #[temporary.o]"
 #guard has (mainSource spec) "[(\"main\", LunDriver.Graphs.«main»)]"
 #guard has (functionsSource spec) "LunDriver.Impl.«math».«double».withSource"
 #guard has (functionsSource spec) "LunDriver.Impl.«add».withSource"

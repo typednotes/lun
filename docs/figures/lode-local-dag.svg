@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" role="img" aria-labelledby="title desc">
 <title id="title">Lode authors local cells; Lun compiles and steps their DAG</title>
-<desc id="desc">A client terminal gives AI access to a Lode container. Lode publishes checked source to a local tmp Git repository. A separate offline Lun compiler signs subtotal, tax and total native cell packages. Price and quantity feed subtotal; subtotal feeds tax and total; tax also feeds total. Each call returns caller-owned JSON state.</desc>
+<desc id="desc">Lode publishes a checked Lean source commit. Lun compiles and signs subtotal, tax and total native cell packages. Price and quantity feed subtotal; subtotal feeds tax and total; tax also feeds total. Each call returns caller-owned JSON state.</desc>
 <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="#52657d"/></marker></defs>
 <rect width="900" height="420" rx="16" fill="#f4f7fc"/>
 <g font-family="system-ui,sans-serif" font-size="15" text-anchor="middle" fill="#15273e">
@@ -11,10 +11,10 @@
 <rect x="474" y="60" width="190" height="84" rx="9"/>
 <rect x="704" y="60" width="172" height="84" rx="9"/>
 </g>
-<text x="114" y="88" font-weight="700">Client launcher</text><text x="114" y="113">Browser + hidden key</text><text x="114" y="132" font-size="12">AI access stays with Lode</text>
-<text x="339" y="88" font-weight="700">Lode image</text><text x="339" y="113">edit → check → publish</text><text x="339" y="132" font-size="12">/tmp/…/writer/project.git</text>
-<text x="569" y="88" font-weight="700">Lun compiler image</text><text x="569" y="113">compile → sign → pin</text><text x="569" y="132" font-size="12">No network during compilation</text>
-<text x="790" y="88" font-weight="700">Three local Cells</text><text x="790" y="113">manifest + signature</text><text x="790" y="132" font-size="12">+ native worker under /tmp</text>
+<text x="114" y="88" font-weight="700">Lode</text><text x="114" y="113">edit → check → publish</text><text x="114" y="132" font-size="12">Lean project</text>
+<text x="339" y="88" font-weight="700">Git repository</text><text x="339" y="113">Checked source</text><text x="339" y="132" font-size="12">Exact commit</text>
+<text x="569" y="88" font-weight="700">Lun compiler</text><text x="569" y="113">compile → sign → pin</text><text x="569" y="132" font-size="12">Functions and graph declarations</text>
+<text x="790" y="88" font-weight="700">Three local Cells</text><text x="790" y="113">manifest + signature</text><text x="790" y="132" font-size="12">+ native worker</text>
 <g stroke="#52657d" stroke-width="2" fill="none" marker-end="url(#arrow)"><path d="M204 102H240"/><path d="M434 102H470"/><path d="M664 102H700"/><path d="M790 146V178H450V204"/></g>
 <text x="450" y="193" font-size="12">Every computation placement carries its exact manifest pin</text>
 <g stroke="#597594" fill="#fff" stroke-width="1.5"><rect x="65" y="220" width="140" height="44" rx="9"/><rect x="65" y="287" width="140" height="44" rx="9"/></g>

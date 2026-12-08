@@ -4,7 +4,7 @@ Every executable DAG node is a compiler-attested native cell. Named inputs
 remain caller-owned source values. Lun uses Linen 4.1's `System.Cell` manifests,
 verification handles and owned local workers.
 
-For a runnable authoring-to-execution example, follow
+For the authoring-to-execution workflow, see
 [Lode → local cells → DAG](lode-local-dag.md).
 
 ![Checked declarations become signed native packages. Each graph step verifies its pins before sending fresh authority to scoped workers.](figures/native-cells.svg)
@@ -29,11 +29,7 @@ worker bytes and pins. To exercise the endpoint and hot-loading with offline
 fixtures, run these commands from the Lun checkout with Linen next to it:
 
 ```sh
-(cd ../linen && lake build --wfail linen cell-integration cell-unary-fixture)
-mkdir -p output
-python3 ../linen/Integration/cell_portable.py ../linen/.lake/build/bin/linen --output output/cell-pipeline
-lake build --wfail lun
-python3 test/portable_cells.py .lake/build/bin/lun output/cell-pipeline
+bash test/portable-cells.sh ../linen
 ```
 
 ## Digest-addressed packages and typed wiring
@@ -102,7 +98,7 @@ after abrupt parent failure.
 The incremental algorithm, input ordering, burst budget and `nextCallAt` contract
 are unchanged. Caller-owned state additionally binds exact manifest pins. Rebuild
 legacy artifacts and begin with fresh state when adopting the
-`stateless-cells-v5` runtime. Standalone function endpoints continue to use their
+`stateless-cells-v6` runtime. Standalone function endpoints continue to use their
 audited, canonical in-process interpreter; the native-cell requirement applies
 to DAG execution.
 
@@ -137,15 +133,14 @@ prove arbitrary code safe.
 For disposable local examples and regression suites only:
 
 ```sh
-python3 test/cell_compiler.py -- uv run Examples/interactive/run.py --linen ../linen --demo
+Examples/run.sh ../linen
 test/e2e.sh ../linen
 ```
 
 The test helper creates keys in a private temporary directory and removes them
-and their agent afterward. `test/e2e.sh` and `test/local.py` use disposable keys
-automatically when no compiler is configured. CI wraps each example suite with
-the helper. For persistent ready builds, provision a persistent compiler key
-and public keyring instead.
+and their agent afterward. The integration scripts and invoice example use
+disposable keys when no compiler is configured. For persistent ready builds,
+provision a persistent compiler key and public keyring.
 
 See the numbered [cell contract](../Lun/Cell/SPEC.md) and
 [runtime authority](runtime-guarantees.md) for the guarantees and boundaries.

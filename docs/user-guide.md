@@ -14,13 +14,12 @@ CLI/HTTP API and Linen 5.4.0 native cell runtime.
 Graph builds require an operator-provisioned compiler signing key and public
 trust root. Every computation then executes a pinned, verified native cell.
 For disposable local examples, prefix the example command with
-`python3 test/cell_compiler.py --`; see [native cells](native-cells.md) for
+`bash test/cell-compiler.sh --`; see [native cells](native-cells.md) for
 persistent signing configuration and migration from older graph state.
 
 The [sequential producer recipes](#sequential-producers-yield-inside-branches-and-loops)
 use `Linen.Control.Monad.Effect.Producer`, introduced in Linen 1.12.0.
-Their optional cookbook extension uses the locked dependency; `--linen ../linen`
-selects the sibling checkout for local development before publishing its tag.
+The cookbook uses the locked dependency.
 
 ## Contents
 
@@ -80,96 +79,14 @@ write projects for it. You can write and test a project yourself without Lode.
 
 ## 2. Try it before writing any code
 
-Run these commands from the Lun repository root. You need Lean/Lake, Git,
-Python 3, `pkg-config`/libpq, Linen's native build dependencies, and
-[uv](https://docs.astral.sh/uv/getting-started/installation/). See the
-[repository configuration](../README.md#configuration) for the native prerequisites.
-uv manages the example's Python environment and installs Rich automatically.
+From the Lun repository root, run `Examples/run.sh` to see the invoice graph
+build and update its caller-owned state. Pass `../linen` to reuse a coordinated
+sibling checkout. The first native compilation can take a few minutes.
 
-### A small interactive example
-
-```sh
-uv run Examples/interactive/run.py
-```
-
-Enter commands such as:
-
-```text
-double 21
-n 8
-name Ada
-each [1,2,3]
-whole [1,2,3]
-paced [1,2,3,4,5,6]
-next
-next
-next
-tick
-next tick
-show main
-quit
-```
-
-`double 21` calls one function. `n 8` and `name Ada` update different branches
-of a graph whose state the client retains. `each` emits individual list elements;
-`whole` emits one list value. `paced` yields inside an if/loop block with waits,
-and `tick` starts a five-second source. `next [GRAPH]` advances that graph's demo
-clock to its requested `nextCallAt` immediately, making timed examples quick to
-explore. `show [GRAPH]` displays its latest reply. The client prints formatted
-JSON and removes its temporary project on exit. See the
-[small example's walkthrough](../Examples/interactive/README.md#yield-a-list-yield-elements-and-wait-inside-a-loop).
-
-To run and verify the complete small demonstration without prompts:
-
-```sh
-uv run Examples/interactive/run.py --demo
-uv run Examples/interactive/run.py --transport http --demo
-```
-
-Use an automatically started local HTTP server instead:
-
-```sh
-uv run Examples/interactive/run.py --transport http
-```
-
-### A larger, verified cookbook
-
-```sh
-uv run Examples/guide/run.py
-uv run Examples/guide/run.py --transport http
-```
-
-This client builds the project described below, prints the requests and replies,
-and checks the results. It covers single and batched calls, structured arguments,
-graphs, partial inputs, unchanged inputs, error recovery, delayed producers, scoped temporary
-files, permission denials, and compile-time contract failures. The HTTP and
-connector denial examples do not contact an external provider.
-
-To also verify fourteen sequential producer recipes:
-
-```sh
-uv run Examples/guide/run.py --producers
-uv run Examples/guide/run.py --producers --transport http
-```
-
-These examples advance an explicit test clock, so five-second waits are verified
-without waiting five real seconds. Add `--quiet` for the verification summary.
-Add `--linen ../linen` to use the local dependency checkout before its tag is published.
-
-The cookbook client waits for HTTP builds and presents terminal build failures
-with the same `422` status as the synchronous CLI. The raw REST submission/polling
-statuses are explained in [section 6](#6-use-the-same-operations-over-http).
-
-For just the verification summary:
-
-```sh
-uv run Examples/guide/run.py --quiet
-uv run Examples/guide/run.py --transport http --quiet
-```
-
-The first native compilation can take a few minutes. Both clients reuse Lun's
-coordinated dependency checkouts; `--linen /absolute/path/to/linen` selects a
-different coordinated Linen checkout.
+To send your own requests, use the [cookbook's CLI setup](#5-build-and-call-through-the-cli)
+and [HTTP equivalents](#6-use-the-same-operations-over-http). The same project
+contains [sequential producers](#sequential-producers-yield-inside-branches-and-loops);
+set `now` to the requested wake-up to try a timed recipe without sleeping.
 
 ## 3. What a Lean project contains
 
@@ -311,10 +228,14 @@ file, so all the named functions and graphs are available.
 ### Prepare a local project and work directory
 
 The following shell recipes assume Bash-compatible syntax, `jq`, and that your
-current directory is the Lun repository root:
+current directory is the Lun repository root. For a disposable signing key,
+first enter a local shell with `bash test/cell-compiler.sh -- bash` and keep it
+open for the remaining commands.
 
 ```sh
-WORK="$(mktemp -d /tmp/lun-guide.XXXXXX)"
+lake build lun
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/lun-guide.XXXXXX")"
+WORK="$(cd "$WORK" && pwd -P)"
 unset LUN_ID_SALT
 export PROJECT="$WORK/project"
 export LUN_BIN="$PWD/.lake/build/bin/lun"
@@ -322,13 +243,21 @@ export LUN_WORKDIR="$WORK/lun"
 export LUN_LIAISON_SDK_PATH="$PWD/.lake/packages/liaison"
 export LUN_TEMP_ROOT="$WORK/temporary"
 
-uv run Examples/guide/run.py --prepare "$PROJECT"
+LINEN="$PWD/.lake/packages/linen"
+mkdir "$PROJECT"
+cp Examples/guide/project/*.lean Examples/guide/project/lean-toolchain "$PROJECT/"
+{
+  sed '/^git = /d; /^rev = /d; /^name = "linen"$/q' Examples/guide/project/lakefile.toml
+  printf 'path = %s\n' "$(jq -n --arg path "$LINEN" '$path')"
+  sed -n '/^\[\[lean_lib\]\]/,$p' Examples/guide/project/lakefile.toml
+} > "$PROJECT/lakefile.toml"
+(cd "$PROJECT" && lake update)
 jq --arg directory "$PROJECT" '.source.directory = $directory' \
   Examples/guide/build.json > "$WORK/build.json"
 ```
 
-`--prepare` copies the project and gives it a local Linen dependency, reusing
-the compiled library. It does not run a server. Your resulting folder remains
+This copies the project with a local Linen dependency, reusing
+the compiled library. Your resulting folder remains
 available for edits and manual requests.
 
 ### Submit the build
@@ -358,8 +287,7 @@ per output line**. The wrapper has `method`, `path`, and an optional object
 {"status":200,"body":"ok"}
 ```
 
-The Rich example clients format the replies for people. The raw CLI protocol
-itself remains JSON-lines. Diagnostics go to stderr.
+Pipe replies through `jq` for readable formatting. Diagnostics go to stderr.
 
 ### A shell helper for the rest of the guide
 
@@ -380,8 +308,7 @@ rpc POST "/v0/builds/$BUILD/functions/double" '{"input":21}'
 
 Each helper invocation opens and closes a CLI process, while reusing the saved
 build. For a longer-lived client, keep one `lun cli` process open and send more
-lines through its stdin, as the [Python client](../Examples/interactive/run.py)
-does. That also lets its loaded driver workers be reused across requests.
+lines through its stdin. That lets loaded driver workers be reused across requests.
 
 ### Inspect a build or its log
 
@@ -1304,12 +1231,11 @@ prefix, such as `MyProject.Producers`, can instead live in that library.
 
 The complete function/graph declarations are in
 [`Examples/guide/producers.json`](../Examples/guide/producers.json).
-To extend the manual CLI setup from section 5, prepare a **fresh** project
-folder with the new Linen checkout and merge the declarations:
+To extend the manual CLI setup from section 5, merge the producer declarations
+for the same project:
 
 ```sh
-uv run Examples/guide/run.py --linen ../linen --prepare "$WORK/producer-project"
-jq -s --arg directory "$WORK/producer-project" '
+jq -s --arg directory "$PROJECT" '
   .[0] as $base | .[1] as $extra |
   $base | .source = {directory:$directory} |
   .functions += $extra.functions | .graphs += $extra.graphs
@@ -1367,25 +1293,13 @@ Your application owns an execution id and can store a row with `build`, `graph`,
 `state`, `next_call_at`, and a version. A scheduler selects rows whose next-call
 time is due. An input edit can enqueue the same execution immediately.
 
-```python
-def execute(row, inputs=None):
-    # Hold a per-execution lease so two schedulers do not consume the same state.
-    reply = call_lun(
-        f"/v0/builds/{row.build}/graphs/{row.graph}",
-        {
-            "state": row.state,
-            "inputs": inputs or {},
-            **fresh_execution_authority(row),
-        },
-    )
-    with db.transaction():
-        db.replace_execution(row.id, expected_version=row.version,
-                             state=reply["state"],
-                             next_call_at=reply["nextCallAt"])
-        db.append_outbox(row.id, reply["changed"])
-```
+1. Lease the execution so only one scheduler consumes its current state.
+2. Call `POST /v0/builds/{build}/graphs/{graph}` with the stored `state`,
+   any changed `inputs`, and fresh execution authority.
+3. In one database transaction, replace the execution row using its expected
+   version, save the returned `state` and `nextCallAt`, and append the `changed`
+   values to an outbox.
 
-These database/application helpers are illustrative, not Lun SDK methods.
 Publish the outbox entries to clients, and schedule the next invocation using
 `next_call_at`. With `null`, wait for an input edit. The same stored state can be
 sent to another Lun process serving the same compiled build.
@@ -1685,9 +1599,9 @@ These other managed effects need their corresponding integration setup:
 - **ObjectStore:** authorized object operations for a bound S3/Azure connection
   and bucket; runtime grants and broker configuration are required.
 
-See [runtime authority](runtime-guarantees.md) and the
-[compiled runtime fixture](../test/runtime_fixture.lean) for the complete
-managed-service request/configuration contracts and actual integration examples.
+See [runtime authority](runtime-guarantees.md) for the request and configuration
+contracts and the [compiled runtime fixture](../test/runtime_fixture.lean) for
+examples of managed-service calls.
 The cookbook's `report` demonstration intentionally does not manufacture a
 provider warrant or credential.
 
@@ -1899,8 +1813,8 @@ POST   /v0/builds/{build}/graphs/{graph}
 
 Suggested progression:
 
-1. Run the [small interactive example](../Examples/interactive/README.md).
-2. Explore the [cookbook project and verified recipes](../Examples/guide/README.md).
+1. Run the [invoice example](../Examples/run.sh).
+2. Explore the [cookbook project and recipes](../Examples/guide/README.md).
 3. Copy a local project, add a function, declare its signature, and build it.
 4. Create a graph with explicit input/output/wiring contracts.
 5. Persist graph state and connect `changed` outcomes to your client; schedule

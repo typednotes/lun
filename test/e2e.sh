@@ -12,12 +12,15 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 if [ -z "${LUN_CELL_SIGNING_KEY:-}" ]; then
-  exec python3 "$here/cell_compiler.py" -- bash "$0" "$@"
+  exec bash "$here/cell-compiler.sh" -- bash "$0" "$@"
 fi
 root="$(cd "$here/.." && pwd)"
 linen="$(cd "${1:-$root/../linen}" && pwd)"
-port="${LUN_E2E_PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}"
-work="$(mktemp -d "${LUN_E2E_TMPDIR:-/tmp}/lun-e2e.XXXXXX")"
+work="$(mktemp -d "${LUN_E2E_TMPDIR:-${TMPDIR:-/tmp}}/lun-e2e.XXXXXX")"
+work="$(cd "$work" && pwd -P)"
+(cd "$root" && lake build --wfail lun-test-peer >/dev/null)
+peer="$root/.lake/build/bin/lun-test-peer"
+port="${LUN_E2E_PORT:-$("$peer" port)}"
 base="http://127.0.0.1:$port"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -37,23 +40,24 @@ commit="$(git -C "$repo" rev-parse HEAD)"
 # A later commit, so "commit on branch" is tested with a non-head commit too.
 echo "-- later" >> "$repo/lean/Fixture.lean"
 git -C "$repo" -c user.email=e2e@lun -c user.name=e2e -c commit.gpgsign=false commit -q -am later
-git -C "$repo" branch -q other "$commit"~0
-git -C "$repo" checkout -q -b orphan-branch
-git -C "$repo" reset -q --hard "$commit"
+git -C "$repo" checkout -q -b unrelated "$commit"
 echo "-- unrelated" >> "$repo/lean/Fixture.lean"
 git -C "$repo" -c user.email=e2e@lun -c user.name=e2e -c commit.gpgsign=false commit -q -am unrelated
 unrelated="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" checkout -q main
 
 # ── lun ────────────────────────────────────────────────────────────────────
-broker_port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-uv run "$here/mock_broker.py" "$broker_port" >"$work/broker.log" 2>&1 &
-broker_pid=$!
 if [ -n "${LUN_E2E_WORKSPACE:-}" ]; then
   (cd "$LUN_E2E_WORKSPACE" && lake build @lun/lun >/dev/null)
 else
   (cd "$root" && lake build lun >/dev/null)
 fi
+broker_port="$("$peer" port)"
+"$peer" broker "$broker_port" >"$work/broker.log" 2>&1 &
+broker_pid=$!
+trap 'kill "$broker_pid" ${lun_pid:+"$lun_pid"} 2>/dev/null || true' EXIT
+for _ in $(seq 50); do curl -sf "http://127.0.0.1:$broker_port/_health" >/dev/null && break; sleep 0.2; done
+curl -sf "http://127.0.0.1:$broker_port/_health" >/dev/null || fail "broker fixture did not start: $(cat "$work/broker.log")"
 # A clean CI checkout has the locked SDK fetched by Lake, not a sibling clone.
 # An explicit override remains available for unpublished local integration.
 sdk="${LUN_LIAISON_SDK_PATH:-$root/.lake/packages/liaison}"
@@ -61,7 +65,6 @@ sdk="${LUN_LIAISON_SDK_PATH:-$root/.lake/packages/liaison}"
 LUN_WORKDIR="$work/lun" LUN_PORT="$port" LUN_ALLOW_LOCAL=1 LUN_TOKEN=secret LUN_LIAISON_SDK_PATH="$sdk" LUN_TEMP_ROOT="$work/temporary" LUN_LIAISON_URL="http://127.0.0.1:$broker_port" \
   LUN_ID_SALT=e2e "$root/.lake/build/bin/lun" >"$work/lun.log" 2>&1 &
 lun_pid=$!
-trap 'kill $lun_pid $broker_pid 2>/dev/null || true' EXIT
 for _ in $(seq 50); do curl -sf "$base/_health" >/dev/null && break; sleep 0.2; done
 curl -sf "$base/_health" >/dev/null || fail "lun did not start: $(cat "$work/lun.log")"
 pass "health"
@@ -71,7 +74,7 @@ api() { # METHOD PATH [BODY] -> prints "STATUS BODY"
   if [ -n "$body" ] && [[ "$2" != /v0/builds ]]; then
     body="$(jq 'if has("policy") or has("binding") then . else . + {policy:{effects:["Trace","Error"],domains:[]},binding:{org_id:"org-1",user_id:"user-1"}} end' <<<"$body")"
   fi
-  out="$(curl -s -o /dev/stdout -w '\n%{http_code}' -X "$1" -H 'Authorization: Bearer secret' \
+  out="$(curl -sS --max-time 95 -o /dev/stdout -w '\n%{http_code}' -X "$1" -H 'Authorization: Bearer secret' \
     -H 'Content-Type: application/json' ${body:+--data-binary "$body"} "$base$2")"
   echo "$(tail -n1 <<<"$out") $(sed '$d' <<<"$out")"
 }
@@ -167,9 +170,8 @@ expect "the graph, a missing input waits while its independent source runs" 200 
   "$(api POST "/v0/builds/$id/graphs/main" '{"inputs": {}}')"
 
 # ── Stateless state round-trips, bursts, scheduling and authority ─────────────
-python3 "$here/native_cells.py" "$base" "$id" "$work/lun"
-python3 "$here/stateless.py" "$base" "$id" "$work/caller.sqlite"
-pass "caller-owned state, scheduled producers and incremental graph execution"
+. "$here/native-cells.sh"
+(cd "$root" && lake env lean --run "$here/GraphSteps.lean" "$base" "$id" "$work/state.json")
 
 # The caller's organization bounds reach the actual effect interpreter.
 expect "a denied effect is refused by the function interpreter" 200 '.error | test("permission denied: Trace")' \
@@ -181,6 +183,7 @@ scoped_functions='[
   {"name":"report","module":"Fixture.Scoped","function":"Fixture.Scoped.report","signature":"List String → Eff [Control.Monad.Effect.Connector.Connector Fixture.Scoped.storage] Lean.Json"},
   {"name":"files","module":"Fixture.Scoped","function":"Fixture.Scoped.writeRead","signature":"String → Eff [Control.Monad.Effect.FileSystem.FileSystem Fixture.Scoped.files] String"},
   {"name":"read","module":"Fixture.Scoped","function":"Fixture.Scoped.readPath","signature":"List String → Eff [Control.Monad.Effect.FileSystem.FileSystem Fixture.Scoped.files] String"},
+  {"name":"remove","module":"Fixture.Scoped","function":"Fixture.Scoped.deleteNote","signature":"Eff [Control.Monad.Effect.FileSystem.FileSystem Fixture.Scoped.files] Unit"},
   {"name":"fetch","module":"Fixture.Scoped","function":"Fixture.Scoped.fetch","signature":"Eff [Control.Monad.Effect.HTTP.HTTP Fixture.Scoped.http] Nat"},
   {"name":"foreign","module":"Fixture.Scoped","function":"Fixture.Scoped.foreignSchema","signature":"Eff [Control.Monad.Effect.PostgreSQL.PostgreSQL Fixture.Scoped.compute] Nat"}
 ]'
@@ -203,13 +206,46 @@ expect "a fresh operation warrant is required" 200 '.error | test("no warrant")'
 denied="$(jq '.connectors.report[0].account="other-user/another-connection"' <<<"$connector_request")"
 expect "connector account cannot leave its named connection binding" 200 '.error | test("bound organization/user")' \
   "$(api POST "/v0/builds/$scoped/functions/report" "$denied")"
-file_request='{"input":"inside","policy":{"effects":["FileSystem"],"domains":[]},"binding":{"org_id":"org-1","user_id":"user-1"}}'
-expect "temporary-file effects write and read beneath the bound user" 200 '.output=="inside"' \
+file_request='{"input":"café","policy":{"effects":["FileSystem"],"domains":[]},"binding":{"org_id":"org-1","user_id":"user-1"}}'
+rm_note="$(jq 'del(.input)' <<<"$file_request")"
+read_note="$(jq '.input = ["note.txt"]' <<<"$file_request")"
+expect "a read of a missing file does not create directories" 200 '.error | test("scoped temporary-file operation refused")' \
+  "$(api POST "/v0/builds/$scoped/functions/read" "$read_note")"
+[ ! -e "$work/temporary" ] || fail "read created the temporary root"
+mkdir "$work/outside"
+ln -s "$work/outside" "$work/temporary"
+expect "the temporary root cannot be a symlink" 200 '.error | test("scoped temporary-file operation refused")' \
+  "$(api POST "/v0/builds/$scoped/functions/files" "$file_request")"
+[ -z "$(ls -A "$work/outside")" ] || fail "write followed the root symlink"
+rm "$work/temporary"
+expect "temporary-file effects write and read beneath the bound user" 200 '.output=="café"' \
   "$(api POST "/v0/builds/$scoped/functions/files" "$file_request")"
 expect "temporary-file traversal is refused in the real interpreter" 200 '.error | test("relative path")' \
   "$(api POST "/v0/builds/$scoped/functions/read" '{"input":["..","outside"],"policy":{"effects":["FileSystem"],"domains":[]},"binding":{"org_id":"org-1","user_id":"user-1"}}')"
 expect "another user cannot read the first user temporary file" 200 '.error | test("temporary-file operation refused")' \
   "$(api POST "/v0/builds/$scoped/functions/read" '{"input":["note.txt"],"policy":{"effects":["FileSystem"],"domains":[]},"binding":{"org_id":"org-1","user_id":"user-2"}}')"
+[ ! -e "$work/temporary/org-1/user-2" ] || fail "read created another user's directory"
+bound="$work/temporary/org-1/user-1"
+printf 'outside' >"$work/outside/note.txt"
+ln -s "$work/outside" "$bound/link"
+expect "temporary reads refuse a symlinked ancestor" 200 '.error | test("scoped temporary-file operation refused")' \
+  "$(api POST "/v0/builds/$scoped/functions/read" "$(jq '.input = ["link","note.txt"]' <<<"$file_request")")"
+for link in symbolic hard; do
+  rm "$bound/note.txt"
+  if [[ "$link" == symbolic ]]; then
+    ln -s "$work/outside/note.txt" "$bound/note.txt"
+  else
+    ln "$work/outside/note.txt" "$bound/note.txt"
+  fi
+  expect "temporary reads refuse a final $link link" 200 '.error | test("scoped temporary-file operation refused")' \
+    "$(api POST "/v0/builds/$scoped/functions/read" "$read_note")"
+  expect "temporary writes replace a final $link link" 200 '.output == "café"' \
+    "$(api POST "/v0/builds/$scoped/functions/files" "$file_request")"
+  [ "$(cat "$work/outside/note.txt")" = outside ] || fail "write changed the link target"
+done
+expect "temporary deletion unlinks the file" 200 'has("output")' \
+  "$(api POST "/v0/builds/$scoped/functions/remove" "$rm_note")"
+[ ! -e "$bound/note.txt" ] || fail "deletion left the temporary file in place"
 expect "HTTP domain ceiling denies before opening a socket" 200 '.error | test("HTTP domain or port")' \
   "$(api POST "/v0/builds/$scoped/functions/fetch" '{"policy":{"effects":["HTTP"],"domains":["other.org"]},"binding":{"org_id":"org-1","user_id":"user-1"}}')"
 expect "PostgreSQL cannot select another user schema" 200 '.error | test("bound user.*schema")' \
@@ -244,6 +280,11 @@ expect "the checked graph runs with its declared arguments" 200 '.nodes[2].outpu
   "$(api POST "/v0/builds/$contract/graphs/contract" '{"inputs":{"x":5}}')"
 expect "source JSON is decoded by its configured Lean type before execution" 400 '.error | test("configured type")' \
   "$(api POST "/v0/builds/$contract/graphs/contract" '{"inputs":{"x":"wrong"}}')"
+recovery="$(api POST "/v0/builds/$contract/graphs/contract" '{"inputs":{"x":"wrong"},"recoverInputs":true}')"
+expect "historic input may be recorded as a recoverable error" 200 \
+  '(.nodes[0].error | test("configured type")) and (.nodes[-1] | has("skipped"))' "$recovery"
+expect "a valid replacement recomputes the recovered branch" 200 '.nodes[-1].output == "#10"' \
+  "$(api POST "/v0/builds/$contract/graphs/contract" "$(jq -c '{state,inputs:{x:5}}' <<<"${recovery#* }")")"
 bad_output="$(jq '.[0].outputType = "String"' <<<"$contract_functions")"
 expect_failed "a generated signature cannot override the user output type" \
   "$(request "$commit" main "$bad_output" "$contract_graphs")" \

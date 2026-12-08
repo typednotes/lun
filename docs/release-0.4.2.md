@@ -18,7 +18,7 @@ Creating the local tag alone does not trigger publication or deployment.
 
 ## Small interactive example
 
-[`Examples/interactive`](../Examples/interactive/README.md) now demonstrates:
+[`Examples/interactive` in v0.4.2](https://github.com/typednotes/lun/tree/v0.4.2/Examples/interactive) demonstrates:
 
 - `each [1,2,3]`: individual immediate emissions with `yieldAll`.
 - `whole [1,2,3]`: a single list-valued emission with `yield`.
@@ -28,13 +28,9 @@ Creating the local tag alone does not trigger publication or deployment.
   demo clock, without wall-clock sleeping.
 - `show [GRAPH]`: inspect independently retained graph replies.
 
-The scripted demonstration verifies 16 checks over each of CLI and HTTP,
-including empty lists, input replacement, propagation and scheduled resumption:
-
-```sh
-uv run Examples/interactive/run.py --demo
-uv run Examples/interactive/run.py --transport http --demo
-```
+The release's scripted demonstration verified 16 checks over each of CLI and
+HTTP, including empty lists, input replacement, propagation and scheduled
+resumption.
 
 CI now runs both demonstrations. The existing illustrated guide and larger
 producer cookbook remain available. Linux end-to-end and container verification

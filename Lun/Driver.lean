@@ -3,7 +3,7 @@
 
   ```
   driver/
-    lakefile.toml            requires the user project by path
+    lakefile.lean            requires the user project by path
     lean-toolchain           the user project's
     LunDriver/Runtime.lean  template/LunDriver/Runtime.lean, verbatim
     LunDriver/Functions/F<i>.lean  one module per function: `lun_function …`
@@ -30,13 +30,14 @@ namespace Lun.Driver
 /-- The runtime every driver shares, embedded in lun at compile time. -/
 def runtimeSource : String := include_str "../template/LunDriver/Runtime.lean"
 
-def temporarySource : String := include_str "../template/LunDriver/temporary.py"
+/-- Native filesystem adapter linked into every generated driver. -/
+def temporarySource : String := include_str "../template/LunDriver/temporary.c"
 
 /-- Shared cell protocol/compiler code, compiled into Lun and its drivers. -/
 def cellSource : String := include_str "Cell.lean"
 
 /-- Cached drivers from before bounded execution must never receive calls. -/
-def runtimeContract : String := "stateless-cells-v5"
+def runtimeContract : String := "stateless-cells-v6"
 
 /-- What a driver is generated from. -/
 structure Input where
@@ -143,34 +144,38 @@ def mainSource (spec : BuildSpec) : String :=
   s!"\ndef main (args : List String) : IO UInt32 :=\n" ++
   s!"  LunDriver.driverMain LunDriver.functionImpls [{", ".intercalate graphs}] args\n"
 
-/-- The driver's `lakefile.toml`. -/
+/-- The driver's Lake configuration, including the native filesystem adapter. -/
 def lakefileSource (d : Input) : String :=
-  s!"name = \"lun_driver\"\n" ++
-  s!"defaultTargets = [\"lun-driver\"]\n\n" ++
+  "import Lake\nopen Lake DSL System\n\npackage lun_driver\n\n" ++
   (match d.linenSource with
     | some (.path path) =>
       let path : System.FilePath := path
       let path := if path.isAbsolute then path else d.projectDir / path
-      s!"[[require]]\nname = \"linen\"\npath = {path.toString.quote}\n\n"
-    | some (.git url rev _) => s!"[[require]]\nname = \"linen\"\ngit = {url.quote}\nrev = {rev.quote}\n\n"
+      s!"require linen from {path.toString.quote}\n"
+    | some (.git url rev _) => s!"require linen from git {url.quote} @ {rev.quote}\n"
     | none => "") ++
-  s!"[[require]]\nname = {d.packageName.quote}\npath = {d.projectDir.toString.quote}\n\n" ++
+  s!"require {d.packageName.quote} from {d.projectDir.toString.quote}\n" ++
   (match d.liaisonSdkPath with
-    | some path => s!"[[require]]\nname = \"liaison\"\npath = {path.toString.quote}\n\n"
-    | none => "[[require]]\nname = \"liaison\"\ngit = \"https://github.com/typednotes/liaison\"\nrev = \"v0.6.0\"\n\n") ++
-  s!"[[lean_lib]]\nname = \"LunDriver\"\n\n" ++
-  "[[lean_lib]]\nname = \"LunCell\"\nroots = [\"Lun.Cell\"]\n\n" ++
-  s!"[[lean_exe]]\nname = \"lun-driver\"\nroot = \"LunDriver.Main\"\n" ++
-  s!"moreLinkArgs = [{", ".intercalate (d.nativeLinkArgs.map String.quote)}]\n"
+    | some path => s!"require liaison from {path.toString.quote}\n\n"
+    | none => "require liaison from git \"https://github.com/typednotes/liaison\" @ \"v0.6.0\"\n\n") ++
+  "target temporary.o pkg : FilePath := do\n" ++
+  "  let src ← inputTextFile (pkg.dir / \"LunDriver/temporary.c\")\n" ++
+  "  let args := #[\"-I\", (← getLeanIncludeDir).toString]\n" ++
+  "  buildO (pkg.buildDir / \"temporary.o\") src args\n" ++
+  "    (traceArgs := #[\"-O2\", \"-fPIC\", \"-Wall\", \"-Wextra\", \"-Werror\"]) (extraDepTrace := getLeanTrace)\n\n" ++
+  "lean_lib LunDriver\n\nlean_lib LunCell where\n  roots := #[`Lun.Cell]\n\n" ++
+  "@[default_target]\nlean_exe «lun-driver» where\n  root := `LunDriver.Main\n" ++
+  "  moreLinkObjs := #[temporary.o]\n" ++
+  s!"  moreLinkArgs := #[{", ".intercalate (d.nativeLinkArgs.map String.quote)}]\n"
 
 /-- Every file of the driver: `(path relative to the driver, contents)`. -/
 def files (d : Input) : List (String × String) :=
   let spec := d.spec
-  [ ("lakefile.toml", lakefileSource d)
+  [ ("lakefile.lean", lakefileSource d)
   , ("lean-toolchain", d.toolchain)
-   , ("LunDriver/Runtime.lean", runtimeSource)
-   , ("LunDriver/temporary.py", temporarySource)
-   , ("Lun/Cell.lean", cellSource)
+  , ("LunDriver/Runtime.lean", runtimeSource)
+  , ("LunDriver/temporary.c", temporarySource)
+  , ("Lun/Cell.lean", cellSource)
   , ("LunDriver/Functions.lean", functionsSource spec)
   , ("LunDriver/Main.lean", mainSource spec) ] ++
   spec.functions.zipIdx.map (fun (c, i) => (moduleFile (functionModule i), functionSource spec.opens c)) ++

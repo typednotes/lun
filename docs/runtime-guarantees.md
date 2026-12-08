@@ -97,7 +97,7 @@ are service configuration injected into private driver stdin by `Builder.call`;
 the caller cannot replace them. Driver/build processes have service credentials
 removed from their environment. `_runtime` is never persisted or returned.
 
-Ready artifacts must attest `runtimeContract: "stateless-cells-v5"`. The server
+Ready artifacts must attest `runtimeContract: "stateless-cells-v6"`. The server
 consumes a `BoundedRuntime` witness before invoking a driver. Older cached
 executables are refused with 409 and resubmission rebuilds them, so deploying
 the new server cannot silently retain a legacy unbounded effect interpreter.
@@ -237,13 +237,14 @@ host or follows redirects. Notebook-controlled authorization/proxy/Host/framing
 headers and invalid path/header bytes are refused.
 
 `TemporaryPath` carries static operation scope, safe relative components and a
-valid organization/user binding. The trusted `temporary.py` adapter derives
+valid organization/user binding. The native adapter linked into the driver derives
 `{LUN_TEMP_ROOT-or-/tmp/typednotes}/{org}/{user}/{relative-path}`. Its descriptor-
 relative `openat` operations refuse symlinks at every descendant including the
 root; reads refuse non-regular files and hard links. Writes replace a fresh inode
 atomically, so a planted final symlink/hardlink cannot overwrite its target.
-Reads/deletes never create directories. Runtime image needs Python 3; generated
-drivers also require the libpq development/linker flags discovered by pkg-config.
+Reads and deletes never create directories. Files remain bounded to 16 MiB.
+Generated drivers require the native compilation tools and the libpq
+development/linker flags discovered by pkg-config.
 
 ## Explicit trusted boundaries
 
@@ -256,7 +257,7 @@ checks additionally rebind all implementations to the checked declared functions
 
 The Lean compiler/kernel and approved runtime/library implementations, build
 container isolation (lakefiles/metaprograms execute during builds), libpq/socket/
-TLS FFI, descriptor-relative Python syscalls, PostgreSQL role/schema ACLs and
+TLS FFI, the descriptor-relative filesystem adapter, PostgreSQL role/schema ACLs and
 server-side trigger/view semantics remain trusted. Local service authorization
 trusts the authenticated app caller/minting service and vault ACL-protected run
 projections; HMAC is independently verified by liaison for outbound connectors.
@@ -290,38 +291,28 @@ authority continues to produce a structured refusal.
 
 ## Verification
 
-The stateless checkout passes `lake test`, the full end-to-end suite (including
-43 caller-state/producer cases), 45 cookbook checks over each of CLI and HTTP,
-and local-folder/restart/transport checks. The native fixture passes **70
-compiled-driver cases** with real SCRAM queries, vault peers and the HMAC broker,
-including fresh-authority graph calls and caller-owned state. This native run
-does not enable the optional public-network HTTP check. The arithmetic benchmark
-validates 400 results and abrupt-parent worker cleanup; see [current measurements](throughput.md#current-stateless-graph-steps-with-caller-owned-state).
-
-Use the local sibling override workspace while these modules are unpublished:
+Run the Lean unit tests and shell integration entry points:
 
 ```sh
-LEAN_NUM_THREADS=2 lake build lun:exe liaison:exe +LunTest +LinenTest.Linen.Control.Monad.Effect.ConnectorTest
-LUN_E2E_WORKSPACE=/path/to/override/workspace LEAN_NUM_THREADS=2 test/e2e.sh ../linen
-uv run test/temporary_test.py /path/to/scratch
-PATH=/path/to/postgresql/bin:$PATH uv run test/runtime.py --temp-root /path/to/scratch --public-http
+lake test
+test/e2e.sh ../linen
+bash test/local.sh
+bash test/portable-cells.sh ../linen
+PATH=/path/to/postgresql/bin:$PATH bash test/runtime.sh ../liaison
 ```
 
-On a slower machine, `--build-timeout 1800` gives native compilation more time;
-`--keep-temp` retains the generated driver and logs for diagnostics. Neither flag
-changes execution deadlines or authorization checks.
-
-The final command uses compiled drivers, a real broker/HMAC/ledger, a disposable
-SCRAM-authenticated compute role, and disposable vault/provider HTTP peers. It
-checks permitted effects, denied live ceilings, no rejected provider writes or
-credential reads, cross-schema/user/graph boundaries, malformed grants, typed
-input refusal/recovery, and fresh-authority stateless graph updates. `--public-http` additionally
-performs a credential-free TLS GET to example.org; it never invokes a paid model.
-Linux/container and remote provider conformance remain separate verification axes.
+The optional final command expects a built sibling Liaison executable and
+starts a local PostgreSQL cluster, real Liaison broker and disposable Vault
+and object-storage peers. It checks a real SCRAM query, foreign schema refusal,
+live compute-policy revocation, graph-vault and object reads, and that a bad
+broker warrant does not reach the provider. The core suite covers scoped
+temporary files, signed cell admission, typed graph inputs and persisted state.
+Set `LUN_E2E_WORKSPACE` for coordinated unpublished overrides and
+`LUN_E2E_TMPDIR` to select where integration logs and artifacts are written.
 
 Earlier-release local verification: the full Lun end-to-end suite passed, including caller-owned
 source/output types, named wiring, raw-subject/observable refusals and executable
-closure auditing. `runtime.py --public-http` passed **69 compiled-driver cases**,
+closure auditing. The historical managed-effects suite passed **69 compiled-driver cases**,
 including real SCRAM queries, graph-vault reads/writes, actual HMAC broker/SigV4
 roundtrips, shared credential owners, live four-ceiling denials, byte limits,
 credential target substitution, historic-input recovery and connector session

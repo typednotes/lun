@@ -3,7 +3,7 @@
 # (`Examples/pricing`), execute its `invoice` graph with caller-owned state and update
 # its inputs (`Examples/Client.lean`).
 #
-#   python3 test/cell_compiler.py -- Examples/run.sh [LINEN_DIR] [-- CLIENT OPTIONS…]
+#   Examples/run.sh [LINEN_DIR] [-- CLIENT OPTIONS…]
 #
 # The project pins the Linen 5.4.0 commit from GitHub, so the first build clones and
 # compiles linen (minutes). With LINEN_DIR (a linen checkout, >= 4.1.0) the
@@ -15,11 +15,14 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
+if [[ -z "${LUN_CELL_SIGNING_KEY:-}" ]]; then
+  exec bash "$root/test/cell-compiler.sh" -- bash "$0" "$@"
+fi
 linen=""
 if [ $# -gt 0 ] && [ "$1" != "--" ]; then linen="$(cd "$1" && pwd)"; shift; fi
 [ "${1:-}" = "--" ] && shift
 work="$(mktemp -d "${TMPDIR:-/tmp}/lun-example.XXXXXX")"
-port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+work="$(cd "$work" && pwd -P)"
 
 # The project, as a git repository.
 repo="$work/repo"
@@ -37,12 +40,15 @@ git -C "$repo" -c user.email=example@lun -c user.name=example -c commit.gpgsign=
 commit="$(git -C "$repo" rev-parse HEAD)"
 
 # lun, and the client.
-(cd "$root" && lake build lun lun-example >/dev/null)
+(cd "$root" && lake build --wfail lun lun-example lun-test-peer >/dev/null)
+port="$("$root/.lake/build/bin/lun-test-peer" port)"
 LUN_WORKDIR="$work/lun" LUN_PORT="$port" LUN_ALLOW_LOCAL=1 LUN_TOKEN=example \
+  LUN_LIAISON_SDK_PATH="${LUN_LIAISON_SDK_PATH:-$root/.lake/packages/liaison}" \
   "$root/.lake/build/bin/lun" >"$work/lun.log" 2>&1 &
 lun_pid=$!
 trap 'kill $lun_pid 2>/dev/null || true' EXIT
 for _ in $(seq 50); do curl -sf "http://127.0.0.1:$port/_health" >/dev/null && break; sleep 0.2; done
+curl -sf "http://127.0.0.1:$port/_health" >/dev/null || { cat "$work/lun.log" >&2; exit 1; }
 
 "$root/.lake/build/bin/lun-example" --lun "http://127.0.0.1:$port" --token example \
   --repo "file://$repo" --commit "$commit" --path pricing "$@"

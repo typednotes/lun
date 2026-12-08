@@ -27,6 +27,10 @@ def readPath (path : List String) : Eff [FileSystem.FileSystem files] String := 
   | some path => return (String.fromUTF8? (← FileSystem.readFileAt path)).getD "invalid UTF-8"
   | none => pure "static scope refused"
 
+/-- Delete the fixture's note through the scoped filesystem handler. -/
+def deleteNote : Eff [FileSystem.FileSystem files] Unit :=
+  FileSystem.deleteFile ["note.txt"]
+
 abbrev http : HTTP.Capability := HTTP.readOnlyWeb
 open HTTP in
 def fetch : Eff [HTTP.HTTP http] Nat := do

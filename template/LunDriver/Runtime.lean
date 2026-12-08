@@ -62,7 +62,7 @@ import Linen.Text.XML
 
 namespace LunDriver
 
-def runtimeContract : String := "stateless-cells-v5"
+def runtimeContract : String := "stateless-cells-v6"
 
 open Lean Control.Monad.Effect Control.Reactive
 
@@ -278,19 +278,16 @@ def TemporaryPath.check (ctx : ExecutionContext) (cap : FileSystem.Capability) (
       return ⟨path, scope, permission, h, b⟩
   throw (IO.userError "files: use a relative path under a valid organization/user binding")
 
-def temporaryProgram : String := include_str "temporary.py"
+@[extern "lun_temporary_io"]
+private opaque temporaryNative (root org user : @& String) (parts : @& Array String)
+    (operation : UInt8) (contents : @& ByteArray) : IO ByteArray
 
+/-- Execute a checked temporary-file operation with descriptor-relative syscalls. -/
 def temporaryIO {ctx : ExecutionContext} {cap : FileSystem.Capability} {op : FileSystem.Op}
     (target : TemporaryPath ctx cap op) (bytes : ByteArray := ByteArray.empty) : IO ByteArray := do
-  let operation := match op with | .read => "read" | .write => "write" | .delete => "delete"
+  let operation : UInt8 := match op with | .read => 0 | .write => 1 | .delete => 2
   let root := (ctx.runtime.getObjValAs? String "LUN_TEMP_ROOT").toOption.getD "/tmp/typednotes"
-  let input := Json.mkObj [("root", Json.str root), ("org", Json.str ctx.org), ("user", Json.str ctx.user),
-    ("operation", Json.str operation), ("parts", toJson target.path), ("contents", Json.str (Data.Hex.encode bytes))]
-  let r ← System.Process.run "python3" #["-I", "-c", temporaryProgram] 30000 (input := input.compress)
-  unless r.ok do throw (IO.userError "scoped temporary-file operation refused")
-  let data ← IO.ofExcept ((Json.parse r.stdout >>= fun j => j.getObjValAs? String "contents").mapError IO.userError)
-  let some bytes := Data.Hex.decode data | throw (IO.userError "invalid temporary-file reply")
-  return bytes
+  temporaryNative root ctx.org ctx.user target.path.toArray operation bytes
 
 instance instExecutionFileSystem {cap : FileSystem.Capability} : Handler (FileSystem.FileSystem cap) Execution where
   handle

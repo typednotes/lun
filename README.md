@@ -32,7 +32,7 @@ values, updated JSON state, and `nextCallAt`. The caller persists that state in
 its database and schedules further calls. Compiled code stays loaded in warm workers. This checkout uses Linen 5.4.0.
 
 **New to Lun? Read the [illustrated user guide](docs/user-guide.md)** for the
-build/run mental model, SVG figures, and a verified cookbook of CLI, HTTP,
+build/run mental model, SVG figures, and a runnable cookbook of CLI, HTTP,
 function, stateless graph, delayed-producer, error-recovery and scoped-effect examples.
 
 **Unreleased: DAGs execute signed native cells.** Linen 4.1 supplies the package
@@ -40,30 +40,27 @@ format, admission and owned workers. Lun attests checked compiler outputs, pins
 every computation placement and verifies all cells before graph effects.
 Configure the compiler signing key/home and public keyring before building
 graphs; see [native cells](docs/native-cells.md). Existing graph artifacts and
-state require rebuilding for `stateless-cells-v5`.
+state require rebuilding for `stateless-cells-v6`.
 
-Try the [Lode-to-cells guide](docs/lode-local-dag.md) and its
-[colorful shell launcher](Examples/lode-dag/run.sh): author cells with AI in an
-image, compile a local `/tmp` DAG, and step through caller-owned state.
+See the [Lode-to-cells guide](docs/lode-local-dag.md) for the authoring and
+execution workflow.
 
 **Lun 0.4.8** uses Linen 5.0.0 in the runner, image cache, and examples.
 
 **Lun 0.4.4** has no user-visible change: it makes the build stricter (no
 auto-bound implicits; warnings fail CI). See [its release notes](docs/release-0.4.4.md).
 
-**Lun 0.4.3** splits the integration suites into parallel CI jobs so the full
-producer cookbook can finish within its build budget. The
-[small interactive example](Examples/interactive/README.md) demonstrates `yield`,
-`yieldAll`, paced loops and a five-second source. Bounded loaded workers and
-caller-owned execution retain the `stateless-producers-v4` contract.
+**Lun 0.4.3** split integration into parallel CI jobs to stay within the
+build budget. The [producer recipes](docs/user-guide.md#sequential-producers-yield-inside-branches-and-loops)
+demonstrate `yield`, `yieldAll`, paced loops and a five-second source.
 See [release preparation](docs/release-0.4.3.md): publish Linen 1.12.0 before
 publishing this runtime. The dependency is pinned and locked to its exact local
 release commit. Liaison's pure SDK remains
 0.6.0; the deployed broker remains 0.6.3.
 
-The new repeatable [arithmetic graph benchmark](docs/throughput.md) measures the
-actual compiled HTTP paths before and after process caching. The current harness
-measures fresh and caller-state graph calls; published session numbers are historical.
+The [arithmetic graph benchmark results](docs/throughput.md) record the actual
+compiled HTTP paths before and after process caching, and a separate run with
+fresh and caller-state graph calls.
 The cache retains checked templates and rebuilds execution context and authority
 on every request; measured results and methodology are linked above. Deploying
 this optimization requires the new runtime image.
@@ -222,25 +219,10 @@ curl -X POST $LUN/v0/builds/$BUILD/graphs/invoice -H "Authorization: Bearer $LUN
 # 200 {"state": {...}, "changed": [...], "nodes": [...], "nextCallAt": null}
 ```
 
-## Local interactive quickstart
+## Local CLI quickstart
 
-The small [`Examples/interactive`](Examples/interactive/README.md) folder
-contains a two-function Lean project, its build declarations, and a Python
-client with Rich-formatted JSON output. With [uv](https://docs.astral.sh/uv/)
-installed, run from this repository:
-
-```sh
-uv run Examples/interactive/run.py                  # stdin/stdout CLI
-uv run Examples/interactive/run.py --transport http # local REST server
-```
-
-Enter `double 21`, `n 8`, `name Ada`, `show`, or `quit`. The client builds a
-plain folder and retains graph state; changes to `n` and `name` recompute
-independent branches. Add `--demo` for a scripted run. It reuses Lun's compiled
-Linen checkout; `--linen /path/to/linen` selects another checkout. The first
-native build may take a few minutes.
-Python version requirements and dependencies are declared inline in each script
-(PEP 723); uv installs Rich automatically for the interactive example.
+Use the [cookbook's Lean project and JSON requests](Examples/guide/README.md)
+to build and call a plain folder over CLI or HTTP with `jq` and `curl`.
 
 ### Local folders and Git repositories
 
@@ -536,7 +518,7 @@ LUN_WORKDIR=/tmp/lun LUN_TOKEN=… LUN_LIAISON_URL=http://localhost:8080 lake ex
 | `LUN_ID_SALT` | random for HTTP; persisted for CLI | salt for build ids; set it for HTTP so ids (and ready builds) survive restarts |
 | `LUN_ALLOW_LOCAL` | enabled by `cli` | `1`: accept folders, `file://` repositories and path dependencies for local development |
 
-Needs `git`, Python 3, GnuPG/`gpgv`, libpq development files, `elan`/`lake` and linen's native build dependencies on the
+Needs `git`, GnuPG/`gpgv`, libpq development files, `elan`/`lake` and linen's native build dependencies on the
 `PATH` (see the [`Dockerfile`](https://github.com/typednotes/lun/blob/main/Dockerfile)).
 
 ## Docker
@@ -574,19 +556,23 @@ compiles only the project and its functions. To build it locally:
 ## Development
 
 ```sh
-lake test          # unit tests (#guard)
-test/e2e.sh ../linen         # end to end, against coordinated sibling checkouts
-uv run test/local.py        # folders, local Git, CLI/restarts and HTTP; uses the locked Linen checkout
-uv run test/temporary_test.py /path/to/scratch
-PATH=/path/to/postgresql/bin:$PATH uv run test/runtime.py --temp-root /path/to/scratch
+lake test                              # Lean unit tests
+bash ci/test-require-main-ci.sh         # release gate
+test/e2e.sh ../linen                    # Git builds, graphs, effects and refusals
+bash test/local.sh                     # folder snapshots, CLI restarts and HTTP
+bash test/portable-cells.sh ../linen    # precompiled graph hot-loading
+bash test/runtime.sh ../liaison        # optional: compiled broker and local PostgreSQL
 ```
 
 `test/e2e.sh` turns `test/fixture` into a git repository, runs lun in local
-mode, and exercises the API: builds, functions, stateless graph steps, scheduled producers, and each
-refusal.
-`test/local.py` additionally exercises immutable folder snapshots, edits and
-build reuse, relative local dependencies, CLI protocol/error/EOF behavior,
-caller-state resumption across restarts and HTTP/CLI, and committed local Git builds.
+mode, and exercises the API: builds, functions, stateless graph steps, scheduled
+producers, signed cell admission and temporary-file isolation. Integration
+scripts provision disposable signing keys when needed. Use the locked Linen
+checkout or a sibling at the same revision.
+
+On macOS, if the bundled linker rejects the SDK's `.tbd` files, run the checks
+with `LEAN_CC=/usr/bin/clang` and put the Homebrew library directory in
+`LIBRARY_PATH` (usually `/opt/homebrew/lib` on Apple Silicon).
 
 ## Project status
 

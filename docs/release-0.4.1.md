@@ -21,16 +21,9 @@ This release pairs Lun's existing caller-state producer runtime with Linen
 
 ## Cookbook and verification
 
-The optional cookbook extension contains fourteen real compiled producer
-examples and four new SVG illustrations. Run it over either transport:
-
-```sh
-uv run Examples/guide/run.py --producers --quiet
-uv run Examples/guide/run.py --producers --transport http --quiet
-```
-
-Before publishing the dependency tag, add `--linen ../linen` to build with a
-local Linen checkout. Local verification covers:
+The [v0.4.1 cookbook](https://github.com/typednotes/lun/tree/v0.4.1/Examples/guide)
+added fourteen compiled producer examples and four new SVG illustrations.
+Local verification covered both transports and included:
 
 - 27 compile-time producer checks in Linen.
 - Lun's unit suite and complete end-to-end suite, including 60 compiled

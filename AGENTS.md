@@ -16,7 +16,7 @@ in its database, and schedules further calls. Lun retains compiled code in warm
 workers, never execution records. See `README.md` and `docs/user-guide.md`.
 This checkout uses Linen 5.4.0 and Liaison's pure 0.6.0 SDK. The release set below records the earlier whole-pipeline verification.
 The working tree requires **Linen 5.4.0 / Lean 4.36.0**. DAG computation
-placements execute pinned, signed native cells (`stateless-cells-v5`); configure
+placements execute pinned, signed native cells (`stateless-cells-v6`); configure
 `LUN_CELL_SIGNING_KEY`, `LUN_CELL_SIGNING_HOME` and `LUN_CELL_KEYRING`. See
 `docs/native-cells.md` and `Lun/Cell/SPEC.md`. Old artifacts/state require rebuilding.
 It is the runner; `lode` is the agent that writes the projects it runs —
@@ -30,9 +30,9 @@ push request; deployments still require separate explicit confirmation.
 
 | Task | Command |
 | --- | --- |
-| Install | Lean toolchain from `lean-toolchain` via [elan](https://github.com/leanprover/elan); `git`, `jq`, `uv` and linen's native build dependencies (see `Dockerfile`); `lake build` fetches the dependencies pinned in `lake-manifest.json` |
+| Install | Lean toolchain from `lean-toolchain` via [elan](https://github.com/leanprover/elan); `git`, `jq`, and Linen's native build dependencies (see `Dockerfile`); `lake build` fetches the dependencies pinned in `lake-manifest.json` |
 | Type-check | `lake build --wfail` |
-| Test | `lake test`; `lake build lun-example`; `bash ci/test-require-main-ci.sh`; `test/e2e.sh ../linen`; `uv run test/local.py`; `uv run test/temporary_test.py <scratch>`; `PATH=<postgresql>/bin:$PATH uv run test/runtime.py --temp-root <scratch>` (see Running tests and the `integration` matrix in `.github/workflows/lean_action_ci.yml`) |
+| Test | `lake test`; `lake build --wfail lun-example`; `bash ci/test-require-main-ci.sh`; `test/e2e.sh ../linen`; `bash test/local.sh`; `bash test/portable-cells.sh ../linen`; optional `bash test/runtime.sh ../liaison` |
 | Build / release | `lake build lun`; `docker build -t lun .`; release: a `v*.*.*` tag push triggers `.github/workflows/docker-publish.yml` (push only when explicitly requested) |
 | CLI (applications) | `lake exe lun --help` |
 
@@ -338,8 +338,9 @@ These project rules take precedence over the Permissions section above.
 - `Lun/Driver.lean` — the generated driver package (`files`): one module per
   function and per graph. Embeds `template/LunDriver/Runtime.lean` with
   `include_str` (tracked by the lakefile's `input_file driverRuntime`, so an
-  edited runtime rebuilds `Lun.Driver`), plus the descriptor-relative temporary
-  syscall adapter. The generated package uses the user manifest's Linen source,
+  edited runtime rebuilds `Lun.Driver`), plus the native descriptor-relative
+  temporary syscall adapter linked into the driver. The generated package uses
+  the user manifest's Linen source,
   requires Liaison `v0.6.0`, and accepts `LUN_LIAISON_SDK_PATH` only in local mode.
   Generation is pure.
 - `template/LunDriver/Runtime.lean` — **the driver runtime**, copied into
@@ -363,7 +364,7 @@ These project rules take precedence over the Permissions section above.
   runtime binding consumes witnesses for the actual graph. Executable closure
   auditing and graph validation remain additional checks, not sandbox proofs.
   The template is compiled inside generated drivers, exercised by `test/e2e.sh`
-  and `test/runtime.py`; `LunTest/Lun/DriverTest.lean` checks generation/embedding.
+  and `test/runtime.sh`; `LunTest/Lun/DriverTest.lean` checks generation/embedding.
 - `Lun/Diagnostics.lean` — `lake build` diagnostics (parsed by linen's
   `System.LakeLog`) attributed to a function, graph (with the line in the
   program), the project, the driver, or the build. Pure.
@@ -388,15 +389,17 @@ These project rules take precedence over the Permissions section above.
   `--dot` output, rendered by Graphviz, shown in the README.
 - `test/fixture/` — a user project for the end-to-end test (functions that pass,
   `Fixture/Rejected.lean` for ones that must not). `test/e2e.sh` — the
-  end-to-end test.
+  end-to-end test. The executables under `test/` are integration helpers,
+  separate from the application and its pure Liaison SDK dependency.
 
 ### Running tests
 
 ```
 lake test
 test/e2e.sh ../linen      # jq, git and the coordinated Linen/Liaison checkouts
-python3 test/temporary_test.py /path/to/scratch
-PATH=/path/to/postgresql/bin:$PATH python3 test/runtime.py --temp-root /path/to/scratch
+bash test/local.sh
+bash test/portable-cells.sh ../linen
+PATH=/path/to/postgresql/bin:$PATH bash test/runtime.sh ../liaison
 ```
 
 `test/e2e.sh` picks a free port, runs lun with `LUN_ALLOW_LOCAL=1`, and compiles
@@ -407,6 +410,10 @@ provider peers. See `docs/runtime-guarantees.md` for full reproduction.
 
 ### Conventions
 
+- **No Python scripts.** Use Lean for test assertions and typed logic. Use
+  shell scripts for process orchestration, integration entry points and
+  maintenance. Do not add Python files, embedded Python or a Python runtime
+  dependency for project scripts.
 - As in linen: no `sorry`; document definitions; `── … ──` section banners.
   `repeat` loops are used for polling (processes, request bodies); no
   `partial def`.

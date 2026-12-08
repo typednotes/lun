@@ -30,13 +30,14 @@ private def check (condition : Bool) (message : String) : IO Unit :=
 #eval show IO Unit from do
   let (handle, path) ← IO.FS.createTempFile
   let directory := path.withExtension "workers"
-  handle.putStr r#"#!/usr/bin/env python3
-import json,os,sys,time
-for text in sys.stdin:
- frame=json.loads(text);call=frame['call'];body=call['request']
- if body.get('sleep'):time.sleep(30)
- ident=frame['id']+int(body.get('wrong_id',False))
- print(json.dumps({'id':ident,'status':200,'body':{'pid':os.getpid(),'payload':body}}),flush=True)
+  handle.putStr r#"#!/bin/sh
+while IFS= read -r frame; do
+  if printf '%s\n' "$frame" | jq -e '.call.request.sleep == true' >/dev/null; then exec sleep 30; fi
+  printf '%s\n' "$frame" | jq -c --argjson pid "$$" '
+    .call.request as $body
+    | {id: (.id + (if $body.wrong_id then 1 else 0 end)),
+       status: 200, body: {pid: $pid, payload: $body}}'
+done
 "#
   handle.flush
   let permissions ← System.Process.run "chmod" #["700", path.toString] 10000

@@ -7,6 +7,17 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 
 ## [Unreleased]
 
+### Changed
+
+- Require Lean or shell for repository scripts. Consolidate integration coverage
+  around Git builds, local transports, producer steps and portable cells. Keep the
+  pricing example and the Lean/JSON user-guide cookbook.
+- Remove the standalone Lode launcher and its `cell-demo` image target; the
+  guide links to Lode's authoring instructions.
+- Link the temporary-file adapter into generated drivers and remove the interpreter
+  dependency. Rebuild ready artifacts and start fresh graph state for
+  `stateless-cells-v6`.
+
 ## [0.5.1] — 2026-12-08
 
 ### Changed

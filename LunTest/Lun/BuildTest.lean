@@ -42,7 +42,9 @@ def pinnedStatus : Status := { status with description := some (Json.mkObj [
   ("runtimeContract", Driver.runtimeContract), ("cells", toJson ["pinned-native-cell"])]) }
 #guard ((Status.ofJson (toJson pinnedStatus)).toOption.bind (·.description) |>.bind
   (fun description => (description.getObjValAs? (List String) "cells").toOption)) == some ["pinned-native-cell"]
-#guard (BoundedRuntime.check? { status with description := some (Json.mkObj [
-  ("runtimeContract", "stateless-producers-v4")]) }).isNone
+#guard (BoundedRuntime.check? pinnedStatus).isSome
+#guard ["stateless-producers-v4", "stateless-cells-v5"].all fun old =>
+  (BoundedRuntime.check? { status with description := some (Json.mkObj [
+    ("runtimeContract", toJson old)]) }).isNone
 
 end LunTests.Build

@@ -18,7 +18,7 @@ FROM docker.io/library/ubuntu:24.04 AS base
 ARG LINEN_REF=27c84c20b99f7b87b01a86c203c36e4f42323cee
 ADD https://raw.githubusercontent.com/typednotes/linen/${LINEN_REF}/ci/native-deps/apt.txt /tmp/linen-apt.txt
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      tar gzip python3 gnupg $(sed 's/#.*//' /tmp/linen-apt.txt) \
+      tar gzip gnupg $(sed 's/#.*//' /tmp/linen-apt.txt) \
     && rm -rf /var/lib/apt/lists/*
 ENV ELAN_HOME=/opt/elan \
     PATH=/opt/elan/bin:${PATH} \
@@ -63,7 +63,7 @@ RUN cp /tmp/lean-toolchain lean-toolchain \
     && mv .lake/packages/linen "/opt/lun/cache/linen/${rev}"
 
 # ── Runtime ──────────────────────────────────────────────────────────────────
-FROM base AS runtime-base
+FROM base AS runtime
 RUN useradd --system --create-home --uid 10001 lun \
     && mkdir -p /var/lib/lun \
     && chown -R lun /var/lib/lun /opt/elan
@@ -75,10 +75,3 @@ USER lun
 VOLUME /var/lib/lun
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/lun"]
-
-# The offline tutorial needs the pure SDK source in addition to Linen's cache.
-# This is opt-in; the final/default production target remains `runtime`.
-FROM runtime-base AS cell-demo
-COPY --from=builder --chown=lun /src/.lake/packages/liaison /opt/lun/sdk/liaison
-
-FROM runtime-base AS runtime

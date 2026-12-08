@@ -26,7 +26,7 @@ input_file driverRuntime where
   text := true
 
 input_file driverTemporary where
-  path := "template/LunDriver/temporary.py"
+  path := "template/LunDriver/temporary.c"
   text := true
 
 input_file driverCell where
@@ -51,3 +51,13 @@ lean_exe lun where
 -- a local lun.
 lean_exe «lun-example» where
   root := `Examples.Client
+
+-- Local-only HTTP peer and ephemeral port allocation for integration tests.
+lean_exe «lun-test-peer» where
+  srcDir := "test"
+  root := `Peer
+
+-- Test-only HMAC signer; the Lun executable uses only Liaison's pure wire SDK.
+lean_exe «lun-test-warrant» where
+  srcDir := "test"
+  root := `MintWarrant

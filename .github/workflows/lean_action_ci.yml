@@ -16,8 +16,19 @@ jobs:
       - name: Offline release gate regressions
         shell: bash
         run: bash ci/test-require-main-ci.sh
-      - name: Local cell demo launcher regressions
-        run: python3 test/lode_dag.py
+      - name: Require Lean or shell scripts
+        shell: bash
+        run: |
+          if git ls-files -- '*.py' '*.pyw' '*.pyi' | grep .; then
+            echo 'Use Lean for tests and shell for orchestration.' >&2
+            exit 1
+          fi
+          if git grep -nE '(^#!.*python|"python([23](\.[0-9]+)?)?"|python([23](\.[0-9]+)?)?([[:space:]]+-[[:alnum:]]+)*[[:space:]]+(-c|-m|[^[:space:]]+\.py))' \
+            -- '*.sh' '*.lean' '*.yml' '*.yaml' 'Dockerfile*' ':!.github/workflows/lean_action_ci.yml'; then
+            echo 'Do not invoke Python from a project script.' >&2
+            exit 1
+          fi
+      - run: sudo apt-get install -y jq
       # linen's native build dependencies (it builds its FFI as a dependency),
       # from linen's own list at the version lun requires.
       - uses: typednotes/linen/.github/actions/setup-native-deps@27c84c20b99f7b87b01a86c203c36e4f42323cee
@@ -28,11 +39,11 @@ jobs:
           test: false
           build-args: "--wfail"
       - run: lake test
-      - run: lake build --wfail lun-example
+      - run: lake build --wfail lun-example lun-test-peer lun-test-warrant
 
   # Each suite gets its own cold-build budget. Running all of them serially
   # exceeded 90 minutes and also risked the publisher's two-hour CI wait.
-  # Keep every transport and producer check required through the e2e job below.
+  # Keep each independent integration suite required through the e2e job below.
   integration:
     name: integration (${{ matrix.name }})
     runs-on: ubuntu-24.04
@@ -44,19 +55,9 @@ jobs:
           - name: core
             command: lun/test/e2e.sh linen
           - name: local
-            command: uv run lun/test/local.py --linen linen
-          - name: interactive-cli
-            command: uv run lun/Examples/interactive/run.py --linen linen --demo
-          - name: interactive-http
-            command: uv run lun/Examples/interactive/run.py --linen linen --transport http --demo
-          - name: guide-cli
-            command: uv run lun/Examples/guide/run.py --linen linen --quiet
-          - name: guide-http
-            command: uv run lun/Examples/guide/run.py --linen linen --transport http --quiet
-          - name: producers-cli
-            command: uv run lun/Examples/guide/run.py --producers --linen linen --quiet
-          - name: producers-http
-            command: uv run lun/Examples/guide/run.py --producers --linen linen --transport http --quiet
+            command: bash lun/test/local.sh linen
+          - name: portable-cells
+            command: bash lun/test/portable-cells.sh linen
     steps:
       - uses: actions/checkout@v7
         with:
@@ -72,22 +73,10 @@ jobs:
         with:
           keyring: false
       - run: sudo apt-get install -y jq gnupg
-      - uses: astral-sh/setup-uv@v9.0.0
-        with:
-          cache-dependency-glob: lun/**/*.py
       - run: curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
       - run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Run ${{ matrix.name }}
-        run: python3 lun/test/cell_compiler.py -- ${{ matrix.command }}
-      - name: Precompiled Linen graph hot-loading
-        if: matrix.name == 'core'
-        run: |
-          (cd linen && lake build --wfail linen cell-integration cell-unary-fixture)
-          python3 linen/Integration/cell_portable.py linen/.lake/build/bin/linen --output "$RUNNER_TEMP/lun-portable-cells"
-          python3 lun/test/portable_cells.py lun/.lake/build/bin/lun "$RUNNER_TEMP/lun-portable-cells"
-      - name: Temporary filesystem regressions
-        if: matrix.name == 'core'
-        run: uv run lun/test/temporary_test.py "$RUNNER_TEMP"
+        run: ${{ matrix.command }}
 
   # Preserve the existing required check name. A failed, cancelled or skipped
   # matrix must fail this check rather than silently skipping it.
