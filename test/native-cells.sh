@@ -1,5 +1,16 @@
 # Sourced by e2e.sh after the main build is ready. All mutations are to owned
 # fixture artifacts; the subshell's trap restores them even on an assertion.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  cat <<'EOF'
+Native Cell checks for the Git and HTTP integration suite
+Usage: test/e2e.sh [LINEN_DIR]
+
+This helper is sourced by test/e2e.sh after it builds the signed fixtures.
+Run test/e2e.sh --help to see the available settings and defaults.
+EOF
+  if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then exit 0; fi
+  exit 2
+fi
 (
   status="$work/lun/builds/$id/status.json"
   driver="$work/lun/builds/$id/driver/.lake/build/bin/lun-driver"

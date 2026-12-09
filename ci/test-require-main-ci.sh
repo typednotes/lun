@@ -3,11 +3,37 @@
 # other copies to exercise; no GitHub request, push or production checkout edit.
 # Shared bounded-wait tests; keep publishing-repository copies identical.
 set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
+  if [[ -t 1 && "${TERM:-dumb}" != dumb && -z "${NO_COLOR+x}" ]]; then
+    printf '\033[1;36mOffline release gate tests\033[0m\n'
+  else
+    printf 'Offline release gate tests\n'
+  fi
+  temp_source="${TMPDIR:+TMPDIR}"
+  cat <<EOF
+Usage: bash ci/test-require-main-ci.sh [GATE_SCRIPT...]
+
+  -h, --help    Show this help and exit.
+
+Tests the shared release gate against a disposable Git repository and mock
+GitHub API. Relative paths are resolved from the Lun repository root.
+Default gate: $root/ci/require-main-ci.sh (the gate in this checkout).
+Requires Bash, Git, gh and jq. Temporary root: ${TMPDIR:-/tmp} (${temp_source:-built-in fallback}).
+
+Example: bash ci/test-require-main-ci.sh ci/require-main-ci.sh
+EOF
+  exit 0
+fi
+for helper in "$@"; do
+  if [[ "$helper" == -* ]]; then printf 'Unknown option: %s (see --help).\n' "$helper" >&2; exit 2; fi
+  [[ "$helper" == /* ]] || helper="$root/$helper"
+  if [[ ! -r "$helper" ]]; then printf 'Cannot read gate script: %s\n' "$helper" >&2; exit 2; fi
+done
 for tool in bash git gh jq mktemp; do
   command -v "$tool" >/dev/null 2>&1 \
     || { printf 'error: required test tool is missing: %s\n' "$tool" >&2; exit 2; }
 done
-root=$(cd "$(dirname "$0")/.." && pwd)
 if [[ $# == 0 ]]; then set -- "$root/ci/require-main-ci.sh"; fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/main-ci-gate.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
@@ -87,7 +113,7 @@ for helper in "$@"; do
     export API_RESPONSE API_NEXT_RESPONSE="$good" CI_WAIT_SECONDS=5
     API_RESPONSE=$(jq -c "$change" <<< "$good")
     expect pass "wait for $change then exact-commit success"
-    [[ $(wc -l < "$MOCK_CALLS") == 2 ]]
+    [[ $(wc -l < "$MOCK_CALLS") -eq 2 ]]
   done
   unset API_NEXT_RESPONSE
   pending=$(jq -c '.workflow_runs[0].status = "in_progress" | .workflow_runs[0].conclusion = null' <<< "$good")
@@ -95,7 +121,7 @@ for helper in "$@"; do
     export API_RESPONSE="$pending" API_NEXT_RESPONSE CI_WAIT_SECONDS=5
     API_NEXT_RESPONSE=$(jq -c "$change" <<< "$good")
     expect fail "pending then $change"
-    [[ $(wc -l < "$MOCK_CALLS") == 2 ]]
+    [[ $(wc -l < "$MOCK_CALLS") -eq 2 ]]
   done
   export API_RESPONSE="$pending" API_NEXT_RESPONSE='not json'
   expect fail 'pending then malformed API response'

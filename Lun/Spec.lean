@@ -96,12 +96,27 @@ structure GraphSpec where
   inputTypes : List (String × String) := []
   deriving DecidableEq, Repr, Inhabited
 
+/-- The default builds source and graphs together. Local staged builds can
+    sign just the cell packages, or build wiring against the matching packages. -/
+inductive BuildPhase where
+  | combined | cells | dag
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A validated build request. -/
 structure BuildSpec where
   source : Source
   opens : List String
   functions : List FunctionSpec
   graphs : List GraphSpec
+  phase : BuildPhase := .combined
+
+/-- The immutable source and declarations shared by every DAG using these cells. -/
+def BuildSpec.cellSpec (s : BuildSpec) : BuildSpec :=
+  { s with phase := .cells, graphs := [] }
+
+/-- Whether this build produces signed packages. -/
+def BuildSpec.signsCells (s : BuildSpec) : Bool :=
+  s.phase == .cells || (s.phase == .combined && !s.graphs.isEmpty)
 
 /-- At most this many functions, and this many graphs, per build. -/
 def maxFunctions : Nat := 256
@@ -251,9 +266,21 @@ def BuildSpec.parse (j : Json) (allowLocal : Bool := false) : Except String Buil
   check (graphJs.length ≤ maxGraphs) s!"graphs: at most {maxGraphs}"
   let functions ← functionJs.zipIdx.mapM fun (c, i) => parseFunction c i
   let graphs ← graphJs.zipIdx.mapM fun (d, i) => parseGraph d i
+  let phase ← match optional j "phase" with
+    | none => pure .combined
+    | some (.str "cells") =>
+      check graphs.isEmpty "phase: a cells build cannot declare graphs"
+      pure .cells
+    | some (.str "dag") =>
+      check (!graphs.isEmpty) "phase: a DAG build must declare graphs"
+      pure .dag
+    | some _ => throw "phase: expected 'cells' or 'dag'"
+  unless phase == .combined do
+    check (allowLocal && (source.directory.isSome || source.repo.cloneUrl.startsWith "file://"))
+      "phase: staged builds require a local source"
   if let some n := firstDuplicate (functions.map (·.name)) then throw s!"functions: '{n}' is declared twice"
   if let some n := firstDuplicate (graphs.map (·.name)) then throw s!"graphs: '{n}' is declared twice"
-  return { source, opens, functions, graphs }
+  return { source, opens, functions, graphs, phase }
 
 -- ── Canonical form ──────────────────────────────────────────────────────────
 
@@ -261,7 +288,7 @@ def BuildSpec.parse (j : Json) (allowLocal : Bool := false) : Except String Buil
     are sorted by `Json`): what a build's id is computed from, and what is
     persisted with it. -/
 def BuildSpec.canonical (s : BuildSpec) : Json :=
-  Json.mkObj
+  Json.mkObj <|
     [ ("source", Json.mkObj
         (match s.source.directory with
          | some directory => [("directory", Json.str directory), ("path", Json.str s.source.path)]
@@ -276,6 +303,10 @@ def BuildSpec.canonical (s : BuildSpec) : Json :=
           (if c.observer then [("observer", Json.bool true)] else [])).toArray)
     , ("graphs", Json.arr (s.graphs.map fun d => Json.mkObj
           [("name", d.name), ("program", d.program), ("dependencies", Json.mkObj (d.dependencies.map fun (n, args) => (n, Lean.toJson args))),
-           ("inputTypes", Json.mkObj (d.inputTypes.map fun (n, t) => (n, Json.str t)))]).toArray) ]
+           ("inputTypes", Json.mkObj (d.inputTypes.map fun (n, t) => (n, Json.str t)))]).toArray) ] ++
+  match s.phase with
+  | .combined => []
+  | .cells => [("phase", "cells")]
+  | .dag => [("phase", "dag")]
 
 end Lun

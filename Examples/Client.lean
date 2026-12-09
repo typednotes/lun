@@ -2,10 +2,9 @@
   Examples.Client — lun, end to end, from a client's side:
   `lake exe lun-example --repo URL --commit SHA [options]`.
 
-  It asks a running lun to build the pricing project (`Examples/pricing`),
-  executes its `invoice` graph with caller-owned state, then updates one input at a
-  time and prints what each update changed — and, from the functions' traces,
-  which functions ran: only those downstream of the input that changed.
+  By default it builds the pricing project (`Examples/pricing`) and executes its
+  `invoice` graph with caller-owned state. It updates one input at a time and
+  prints what changed and which functions ran.
 
   ```
   lines ──► subtotal ──► discounted ──┬──► shipping ──┐
@@ -19,12 +18,17 @@
   - `--token T` — lun's bearer token (default `$LUN_TOKEN`);
   - `--repo URL`, `--commit SHA` — the repository holding the project, and
     the commit (full hash) to build;
-  - `--branch B` (default `main`), `--path P` (default `Examples/pricing`);
-  - `--dot FILE` — also write the graph, after the last update, as Graphviz
+  - `--branch B` (default `main`), `--path P` (default `Examples/pricing` for
+    the invoice, `Examples/guide/project` for the cookbook);
+  - `--dot FILE` — also write the invoice graph after the country update as Graphviz
     (inputs as ellipses, functions as boxes, what the update changed filled).
+  - `--cookbook DIR` — build and run the cookbook requests and scenarios in DIR;
+    pass `--path` to select the cookbook's project within the repository.
+  - `--phase cells|dag` — emit .cell packages, or build wiring against the
+    matching existing packages and run the walkthrough (local builds).
 
-  `Examples/run.sh` starts a local lun and runs this against a local copy of
-  the project; against a deployed lun, point `--repo` at the pushed
+  `Examples/run.sh` starts a local lun and runs both projects against local copies;
+  against a deployed lun, point `--repo` at the pushed
   repository (`https://github.com/typednotes/lun`, path `Examples/pricing`).
 -/
 import Lean.Data.Json
@@ -32,7 +36,7 @@ import Linen.Network.HTTP.Simple
 
 namespace Examples.Client
 
-open Lean (Json toJson)
+open Lean (FromJson Json toJson)
 open Network.HTTP.Client (Request)
 open Network.HTTP.Types
 
@@ -62,13 +66,10 @@ def invoice : String := "do
   let due ← total net ship tax
   euros due"
 
-/-- The build request. -/
-def buildRequest (repo branch commit path : String) : Json :=
-  Json.mkObj
-    [ ("source", Json.mkObj [ ("url", toJson repo), ("branch", toJson branch)
-                            , ("commit", toJson commit), ("path", toJson path) ])
-    , ("functions", functions)
-    , ("graphs", Json.arr #[Json.mkObj [("name", "invoice"), ("program", toJson invoice)]]) ]
+/-- The pricing project's function and graph declarations. -/
+def invoiceRequest : List (String × Json) :=
+  [("functions", functions),
+    ("graphs", Json.arr #[Json.mkObj [("name", "invoice"), ("program", toJson invoice)]])]
 
 /-- A line of the invoice, as JSON. -/
 def line (sku : String) (quantity unitPrice : Nat) : Json :=
@@ -118,6 +119,51 @@ def Lun.expect (l : Lun) (ok : List Nat) (method : StdMethod) (path : String)
   unless ok.contains status do
     throw (IO.userError s!"{path}: {status} {(j.getObjValAs? String "error").toOption.getD j.compress}")
   pure j
+
+/-- Submit a build and wait until it is ready, reporting compilation diagnostics on failure. -/
+def Lun.build (l : Lun) (source : Json) (declarations : List (String × Json)) : IO String := do
+  IO.println s!"building {source.compress}…"
+  let mut status ← l.expect [200, 202] .POST "/v0/builds"
+    (Json.mkObj (("source", source) :: declarations))
+  let id ← IO.ofExcept (status.getObjValAs? String "id")
+  repeat
+    match (← IO.ofExcept (status.getObjValAs? String "state")) with
+    | "ready" =>
+      IO.println s!"ready: build {id.take 12}…\n"
+      if declarations.lookup "phase" == some (Json.str "cells") then
+        let files ← IO.ofExcept (status.getObjValAs? (List Json) "cells")
+        if let some first := files.head? then
+          let path ← IO.ofExcept (first.getObjValAs? String "directory")
+          if let some dir := System.FilePath.parent ⟨path⟩ then IO.println s!"Cell files: {dir}"
+        for cell in files do
+          IO.println (← IO.ofExcept (cell.getObjValAs? String "directory"))
+      if let .ok cellBuild := status.getObjValAs? String "cellBuild" then
+        IO.println s!"using Cell build {cellBuild}"
+      return id
+    | "failed" => throw (IO.userError s!"the build failed: {status.pretty}")
+    | _ =>
+      IO.sleep 1000
+      status ← l.expect [200] .GET s!"/v0/builds/{id}"
+
+/-- Grant the effects needed for this graph call and bind it to the example identity. -/
+def execution (effects : List String) (graph : String) : List (String × Json) :=
+  [("policy", Json.mkObj [("effects", toJson effects), ("domains", Json.arr #[])]),
+   ("binding", Json.mkObj [("org_id", "example-org"), ("user_id", "example-user"),
+     ("graph_id", toJson graph)])]
+
+/-- Call a graph with fresh authority and, for follow-ups, the caller's saved state. -/
+def Lun.graph (l : Lun) (id name : String) (effects : List String)
+    (fields : List (String × Json)) : IO Json :=
+  l.expect [200] .POST s!"/v0/builds/{id}/graphs/{name}"
+    (Json.mkObj (fields ++ execution effects name))
+
+/-- In the Cell phase, submit only function declarations and stop at publication. -/
+private def buildExample (lun : Lun) (source : Json) (declarations : List (String × Json))
+    (phase : Option String) : IO (Option String) := do
+  let declarations := if phase == some "cells" then declarations.filter (·.1 != "graphs") else declarations
+  let fields := (phase.toList.map fun phase => ("phase", toJson phase)) ++ declarations
+  let id ← lun.build source fields
+  return if phase == some "cells" then none else some id
 
 -- ── Printing ────────────────────────────────────────────────────────────────
 
@@ -175,6 +221,104 @@ def dot (title : String) (nodes : Array Json) (changed : List Nat) : String :=
     , "  edge [color=\"#3b2f7a\"];" ] ++
     nodes.toList.map decl ++ nodes.toList.flatMap edges ++ ["}", ""]
 
+-- ── Invoice walkthrough ─────────────────────────────────────────────────────
+
+/-- Run the invoice walkthrough and optionally write its country-update graph as DOT. -/
+def runInvoice (lun : Lun) (source : Json) (dotFile phase : Option String) : IO Unit := do
+  let some id ← buildExample lun source invoiceRequest phase | return
+  let effects := ["Trace", "Error"]
+  -- Initialize the graph and retain its returned state in the caller.
+  let s ← lun.graph id "invoice" effects [("inputs", start)]
+  let mut state := (s.getObjVal? "state").toOption.getD Json.null
+  let mut nodes := (s.getObjValAs? (Array Json) "nodes").toOption.getD #[]
+  IO.println s!"▸ start {start.compress}"
+  printNodes nodes (nodes.filter fun n => (n.getObjVal? "function").toOption.isSome)
+  IO.println s!"    ran: {", ".intercalate (ran s)}\n"
+
+  -- Update inputs, one change at a time: only what changed comes back.
+  for (what, inputs) in updates do
+    let u ← lun.graph id "invoice" effects [("state", state), ("inputs", inputs)]
+    state := (u.getObjVal? "state").toOption.getD state
+    nodes := (u.getObjValAs? (Array Json) "nodes").toOption.getD nodes
+    let changed := (u.getObjValAs? (Array Json) "changed").toOption.getD #[]
+    IO.println s!"▸ {what}: {inputs.compress}"
+    printNodes nodes changed
+    let r := ran u
+    IO.println s!"    ran: {if r.isEmpty then "nothing" else ", ".intercalate r}\n"
+    if let some file := dotFile then
+      if what.startsWith "ship to Germany" then
+        let changedIds := changed.toList.filterMap fun n => (n.getObjValAs? Nat "id").toOption
+        IO.FS.writeFile file (dot s!"after {inputs.compress}: what changed is filled" nodes changedIds)
+
+  IO.println "graph execution complete"
+
+-- ── Cookbook walkthroughs ───────────────────────────────────────────────────
+
+/-- Read a cookbook JSON file and attribute decoding errors to the file. -/
+private def readJson (file : System.FilePath) : IO Json := do
+  let text ← IO.FS.readFile file
+  IO.ofExcept ((Json.parse text).mapError fun error => s!"{file}: {error}")
+
+/-- The first graph inputs, explicit input edits, and a bound on virtual wake-ups. -/
+private structure GraphScenario where
+  inputs : Option Json
+  updates : Option (List Json)
+  wakeups : Option Nat
+  effects : Option (List String)
+  deriving FromJson
+
+/-- Print events and the requested wake-up without dumping the saved state. -/
+private def showStep (now : Nat) (reply : Json) : IO Unit := do
+  let changed ← IO.ofExcept (reply.getObjValAs? (Array Json) "changed")
+  let next ← IO.ofExcept (reply.getObjVal? "nextCallAt")
+  IO.println s!"    now={now}, nextCallAt={next.compress}"
+  for node in changed do
+    let result := (node.getObjVal? "output").toOption.orElse fun _ =>
+      (node.getObjVal? "error").toOption.map fun error => Json.mkObj [("error", error)]
+    IO.println s!"    {nodeName node}: {(result.getD (Json.str "skipped")).compress}"
+  for line in (reply.getObjValAs? String "log").toOption.getD "" |>.splitOn "\n" do
+    unless line.isEmpty do IO.println s!"    trace: {line}"
+
+/-- Execute one cookbook graph, feeding its state back on each edit or due wake-up. -/
+private def runGraphScenario (lun : Lun) (id name : String) (scenario : GraphScenario) : IO Unit := do
+  let mut now := 1000
+  let initialInputs := scenario.inputs.getD (Json.mkObj [])
+  let effects := scenario.effects.getD []
+  IO.println s!"▸ {name}: {initialInputs.compress}"
+  let mut reply ← lun.graph id name effects [("inputs", initialInputs), ("now", toJson now)]
+  showStep now reply
+  for inputs in scenario.updates.getD [] do
+    now := now + 1
+    let state ← IO.ofExcept (reply.getObjVal? "state")
+    reply ← lun.graph id name effects [("state", state), ("inputs", inputs), ("now", toJson now)]
+    showStep now reply
+  for _ in [:scenario.wakeups.getD 0] do
+    let some due ← IO.ofExcept (reply.getObjValAs? (Option Nat) "nextCallAt") | break
+    let state ← IO.ofExcept (reply.getObjVal? "state")
+    reply ← lun.graph id name effects [("state", state), ("now", toJson due)]
+    showStep due reply
+
+/-- Build the guide project once and run its function calls and every declared graph. -/
+def runCookbook (lun : Lun) (source : Json) (dir : System.FilePath) (phase : Option String) : IO Unit := do
+  let requests ← ["build.json", "producers.json", "observables.json"].mapM fun file =>
+    readJson (dir / (⟨file⟩ : System.FilePath))
+  let functions ← IO.ofExcept (requests.mapM (·.getObjValAs? (List Json) "functions"))
+  let graphs ← IO.ofExcept (requests.mapM (·.getObjValAs? (List Json) "graphs"))
+  let some id ← buildExample lun source
+    [("functions", toJson functions.flatten), ("graphs", toJson graphs.flatten)] phase | return
+  let scenarios ← readJson (dir / "scenarios.json")
+  let calls ← IO.ofExcept (scenarios.getObjValAs? (List Json) "functions")
+  for call in calls do
+    let name ← IO.ofExcept (call.getObjValAs? String "name")
+    let body ← IO.ofExcept (call.getObjVal? "body")
+    let reply ← lun.expect [200] .POST s!"/v0/builds/{id}/functions/{name}" body
+    IO.println s!"▸ {name}: {reply.compress}"
+  let graphScenarios ← IO.ofExcept (scenarios.getObjVal? "graphs")
+  for graph in graphs.flatten do
+    let name ← IO.ofExcept (graph.getObjValAs? String "name")
+    let scenario ← IO.ofExcept (graphScenarios.getObjValAs? GraphScenario name)
+    runGraphScenario lun id name scenario
+
 -- ── Main ────────────────────────────────────────────────────────────────────
 
 /-- The value of `--flag`, if given. -/
@@ -183,6 +327,7 @@ def flag (args : List String) (name : String) : Option String :=
   | _ :: v :: _ => some v
   | _ => none
 
+/-- Select the invoice or cookbook walkthrough against a running Lun server. -/
 def main (args : List String) : IO UInt32 := do
   let some repo := flag args "--repo" | IO.eprintln "--repo URL is required"; return 2
   let some commit := flag args "--commit" | IO.eprintln "--commit SHA is required"; return 2
@@ -191,58 +336,17 @@ def main (args : List String) : IO UInt32 := do
     | none => IO.getEnv "LUN_TOKEN"
   let lun : Lun := { base := (flag args "--lun").getD "http://127.0.0.1:8080", token }
   let branch := (flag args "--branch").getD "main"
-  let path := (flag args "--path").getD "Examples/pricing"
-
-  -- 1. Build: fetch the project, check every function's signature and the
-  --    graph, compile. Asking again for the same build returns it.
-  IO.println s!"building {repo} at {commit.take 12} ({path})…"
-  let mut status ← lun.expect [200, 202] .POST "/v0/builds" (buildRequest repo branch commit path)
-  let id := (status.getObjValAs? String "id").toOption.getD ""
-  repeat
-    let state := (status.getObjValAs? String "state").toOption.getD ""
-    if state == "ready" || state == "failed" then break
-    IO.sleep 2000
-    status ← lun.expect [200] .GET s!"/v0/builds/{id}"
-  unless (status.getObjValAs? String "state").toOption == some "ready" do
-    IO.eprintln s!"the build failed: {status.pretty}"
-    return 1
-  IO.println s!"ready: build {id.take 12}…\n"
-
-  -- 2. The trusted caller grants only the example's Trace/Error effects and
-  --    binds the request identity. Generated functions cannot supply authority.
-  let execution := [
-    ("policy", Json.mkObj [("effects", toJson (["Trace", "Error"] : List String)),
-                          ("domains", toJson ([] : List String))]),
-    ("binding", Json.mkObj [("org_id", toJson "example-org"),
-                           ("user_id", toJson "example-user"),
-                           ("graph_id", toJson "invoice")])]
-  -- Initialize the graph and retain its returned state in the caller.
-  let s ← lun.expect [200] .POST s!"/v0/builds/{id}/graphs/invoice"
-    (Json.mkObj (("inputs", start) :: execution))
-  let mut state := (s.getObjVal? "state").toOption.getD Json.null
-  let mut nodes := (s.getObjValAs? (Array Json) "nodes").toOption.getD #[]
-  IO.println s!"▸ start {start.compress}"
-  printNodes nodes (nodes.filter fun n => (n.getObjVal? "function").toOption.isSome)
-  IO.println s!"    ran: {", ".intercalate (ran s)}\n"
-
-  -- 3. Update inputs, one change at a time: only what changed comes back.
-  let mut lastChanged : List Nat := []
-  for (what, inputs) in updates do
-    let u ← lun.expect [200] .POST s!"/v0/builds/{id}/graphs/invoice"
-      (Json.mkObj (("state", state) :: ("inputs", inputs) :: execution))
-    state := (u.getObjVal? "state").toOption.getD state
-    nodes := (u.getObjValAs? (Array Json) "nodes").toOption.getD nodes
-    let changed := (u.getObjValAs? (Array Json) "changed").toOption.getD #[]
-    lastChanged := changed.toList.filterMap fun n => (n.getObjValAs? Nat "id").toOption
-    IO.println s!"▸ {what}: {inputs.compress}"
-    printNodes nodes changed
-    let r := ran u
-    IO.println s!"    ran: {if r.isEmpty then "nothing" else ", ".intercalate r}\n"
-    if let some file := flag args "--dot" then
-      if what.startsWith "ship to Germany" then
-        IO.FS.writeFile file (dot s!"after {inputs.compress}: what changed is filled" nodes lastChanged)
-
-  IO.println "graph execution complete"
+  let cookbook := flag args "--cookbook"
+  let phase := flag args "--phase"
+  unless phase.isNone || phase == some "cells" || phase == some "dag" do
+    IO.eprintln "--phase must be cells or dag"
+    return 2
+  let defaultPath := if cookbook.isSome then "Examples/guide/project" else "Examples/pricing"
+  let source := Json.mkObj [("url", toJson repo), ("commit", toJson commit),
+    ("branch", toJson branch), ("path", toJson ((flag args "--path").getD defaultPath))]
+  match cookbook with
+  | some dir => runCookbook lun source ⟨dir⟩ phase
+  | none => runInvoice lun source (flag args "--dot") phase
   return 0
 
 end Examples.Client

@@ -1,0 +1,20 @@
+# Checkout paths in this file are relative to the Lun repository root.
+# Use bare table/key names and double-quoted strings. Backslash escapes and
+# multiline strings are not supported by the shell launchers.
+[examples]
+suite = "all"
+linen = "" # Empty uses each example project's pinned Linen revision.
+phase = "all"
+work_dir = "" # Empty creates a workspace for the Cell phase; the DAG phase reopens one.
+
+[e2e]
+linen = "../linen"
+
+[local]
+linen = ".lake/packages/linen"
+
+[portable_cells]
+linen = "../linen"
+
+[runtime]
+liaison = "../liaison"

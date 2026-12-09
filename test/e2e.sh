@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
-# End-to-end test of lun, locally: fetch (git, file://), manifest check,
-# signature and graph checks, compilation, function and graph services.
-#
-#   test/e2e.sh [LINEN_DIR]
-#
-# LINEN_DIR is a linen checkout carrying `Control.Reactive` and
-# `Control.Monad.Effect.Producer` (linen >= 1.12.0), default ../linen. The test
-# runs lun in local mode (LUN_ALLOW_LOCAL=1), which is what admits the
-# file:// repository and the fixture's path dependency on that checkout.
+# Build and execute the local Git fixtures through Lun's HTTP API.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-if [ -z "${LUN_CELL_SIGNING_KEY:-}" ]; then
-  exec bash "$here/cell-compiler.sh" -- bash "$0" "$@"
-fi
 root="$(cd "$here/.." && pwd)"
-linen="$(cd "${1:-$root/../linen}" && pwd)"
+. "$root/scripts/common.sh"
+shell_cli_init e2e
+shell_checkout_options linen "$@"
+shell_checkout_setting linen LUN_LINEN_DIR ''
+if [[ "$shell_help" == 1 ]]; then
+  shell_checkout_help 'test/e2e.sh' linen 'Lun Git and HTTP integration tests' 'test/e2e.sh --linen ../linen'
+  printf '\nRequires the coordinated Linen checkout, Lean/Lake, Git, jq, curl and GnuPG.\n'
+  printf 'LUN_E2E_PORT: %s. LUN_E2E_TMPDIR or TMPDIR: %s.\n' \
+    "${LUN_E2E_PORT:-automatic (free port)}" "$(shell_temp_root)"
+  printf 'LUN_E2E_WORKSPACE can select an alternate build workspace.\n'
+  printf 'LUN_LIAISON_SDK_PATH defaults to .lake/packages/liaison. A disposable signing key is used unless configured.\n'
+  exit 0
+fi
+shell_resolve_checkout linen
+linen="$checkout"
+if [ -z "${LUN_CELL_SIGNING_KEY:-}" ]; then
+  exec bash "$here/cell-compiler.sh" -- bash "$0" --linen "$linen"
+fi
+shell_heading "Lun Git and HTTP integration tests · $linen"
 work="$(mktemp -d "${LUN_E2E_TMPDIR:-${TMPDIR:-/tmp}}/lun-e2e.XXXXXX")"
 work="$(cd "$work" && pwd -P)"
 (cd "$root" && lake build --wfail lun-test-peer >/dev/null)

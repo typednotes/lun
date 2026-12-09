@@ -1,19 +1,45 @@
 #!/usr/bin/env bash
 # Run a local command with an isolated, disposable compiler key and keyring.
 set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+. "$root/scripts/common.sh"
+shell_cli_init cell_compiler
+scratch="${TMPDIR:-/tmp}"
+scratch_source="${TMPDIR:+TMPDIR}"
+# Keep the GnuPG agent socket path short on macOS.
+if [[ ${#scratch} -gt 60 ]]; then
+  scratch=/tmp
+  scratch_source='short path for the GnuPG agent socket'
+fi
 
-if [[ "${1:-}" == --help || $# == 0 ]]; then
-  echo "Usage: bash test/cell-compiler.sh -- COMMAND [ARGS...]"
-  echo "Example: bash test/cell-compiler.sh -- test/e2e.sh ../linen"
-  if [[ $# == 0 ]]; then exit 2; fi
+if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
+  shell_heading 'Disposable Lun Cell compiler'
+  cat <<EOF
+Usage: bash test/cell-compiler.sh -- COMMAND [ARGS...]
+
+  -h, --help    Show this help and exit.
+
+Runs a command with an isolated OpenPGP signing key and public keyring, then
+removes the key and agent. Requires GnuPG (gpg and gpgconf).
+Missing COMMAND prompts for an executable on a terminal. Pass its arguments
+on the command line after --. Non-interactive calls must supply COMMAND.
+
+Temporary directory: $scratch (${scratch_source:-built-in fallback})
+Falls back to /tmp when TMPDIR is too long for the GnuPG agent socket.
+Example: bash test/cell-compiler.sh -- test/e2e.sh --linen ../linen
+EOF
   exit 0
 fi
-if [[ "$1" == -- ]]; then shift; fi
-[[ $# -gt 0 ]] || { echo "Expected a command after --" >&2; exit 2; }
+if [[ "${1:-}" == -- ]]; then shift; fi
+if [[ $# == 0 ]]; then
+  shell_prompt_value 'COMMAND after --'
+  set -- "$setting"
+fi
+command -v -- "$1" >/dev/null || shell_die "Executable not found: $1."
+for tool in gpg gpgconf; do
+  command -v "$tool" >/dev/null || shell_die "Missing $tool; install GnuPG."
+done
 
-# Keep the GnuPG agent socket path short on macOS.
-scratch="${TMPDIR:-/tmp}"
-if [[ ${#scratch} -gt 60 ]]; then scratch=/tmp; fi
 work="$(mktemp -d "${scratch%/}/lun-keys.XXXXXX")"
 export LUN_CELL_SIGNING_HOME="$work/keys"
 export LUN_CELL_KEYRING="$work/compiler.gpg"

@@ -1,0 +1,36 @@
+{
+  "functions": [
+    {"name":"double","body":{"input":21}},
+    {"name":"add","body":{"input":[2,3]}},
+    {"name":"add","body":{"input":[2,3],"binding":{"org_id":"example-org","user_id":"example-user"},"policy":{"effects":["Trace"],"domains":[]}}},
+    {"name":"norm1","body":{"input":{"x":3,"y":-4},"binding":{"org_id":"example-org","user_id":"example-user"},"policy":{"effects":["Error"],"domains":[]}}},
+    {"name":"writeRead","body":{"input":"hello","binding":{"org_id":"example-org","user_id":"example-user"},"policy":{"effects":["FileSystem"],"domains":[]}}},
+    {"name":"readNote","body":{"binding":{"org_id":"example-org","user_id":"example-user"},"policy":{"effects":["FileSystem"],"domains":[]}}},
+    {"name":"fetch","body":{"binding":{"org_id":"example-org","user_id":"example-user"},"policy":{"effects":["HTTP"],"domains":[]}}},
+    {"name":"report","body":{"input":["private","invoice.json"]}}
+  ],
+  "graphs": {
+    "parallel":{"inputs":{"n":5,"name":"Ada"},"updates":[{"n":8}]},
+    "seeded":{"inputs":{"x":5},"effects":["Trace"]},
+    "diamond":{"inputs":{"x":5},"effects":["Trace"]},
+    "errors":{"inputs":{"p":{"x":0,"y":1},"y":2},"updates":[{"p":{"x":3,"y":-4}}],"effects":["Trace","Error"]},
+    "capped":{"inputs":{"x":8},"updates":[{"x":9}],"effects":["Trace"]},
+    "timed":{"inputs":{"n":10},"wakeups":1},
+    "every5s":{"wakeups":2},
+    "after5s":{"wakeups":1},
+    "eachNow":{"inputs":{"xs":[1,2,3]}},
+    "wholeList":{"inputs":{"xs":[1,2,3]}},
+    "paced":{"inputs":{"xs":[1,2,3,4,5,6]},"wakeups":3},
+    "selected":{"inputs":{"xs":[1,2,3,4]},"updates":[{"xs":[1,2,3]}]},
+    "headThenTail":{"inputs":{"xs":[1,2,3]},"wakeups":1},
+    "batches":{"inputs":{"xs":[1,2,3]},"wakeups":2},
+    "runningTotal":{"inputs":{"xs":[1,2,3]},"wakeups":3},
+    "bounded":{"inputs":{"xs":[0,3,0,4,12,5]},"wakeups":2},
+    "pairs":{"inputs":{"xs":[2,3],"ys":[4,5]},"wakeups":4},
+    "composed":{"inputs":{"xs":[1,2,3,4]},"wakeups":1},
+    "sampleCycle":{"wakeups":3},
+    "mixed":{"inputs":{"xs":[1,2,3,4]},"wakeups":3},
+    "sampleWindows":{"wakeups":10},
+    "observableBind":{"inputs":{"values":[2,2,3]},"wakeups":3,"effects":["Trace"]}
+  }
+}

@@ -38,8 +38,8 @@ abbrev Diagnostic := System.LakeLog.Diagnostic
 def parse (log : String) : List Diagnostic := System.LakeLog.parse log
 
 /-- `LunDriver/Functions/F12.lean` ↦ `12`, for `kind = "Functions"`, `letter = "F"`. -/
-private def indexIn (file kind letter : String) : Option Nat :=
-  let pfx := s!"LunDriver/{kind}/{letter}"
+private def indexIn (file kind letter : String) (library : String := "LunDriver") : Option Nat :=
+  let pfx := s!"{library}/{kind}/{letter}"
   let file := if file.startsWith "./" then (file.drop 2).toString else file
   if file.startsWith pfx && file.endsWith ".lean" then
     ((file.drop pfx.length).dropEnd 5).toString.toNat?
@@ -50,12 +50,12 @@ def scope (d : Diagnostic) : Scope :=
   match d.file with
   | none => .build
   | some f =>
-    match indexIn f "Functions" "F", indexIn f "Graphs" "G" with
+    match indexIn f "Functions" "F", (indexIn f "Graphs" "G").or (indexIn f "Graphs" "G" "LunDag") with
     | some i, _ => .function i
     | _, some j => .graph j
     | _, _ =>
       let f := if f.startsWith "./" then (f.drop 2).toString else f
-      if f.startsWith "LunDriver/" then .driver else .project
+      if f.startsWith "LunDriver/" || f.startsWith "LunDag/" then .driver else .project
 
 /-- Translate a graph module position to a position in the graph program, given
     where the program starts (`Lun.Driver.graphProgramStart`). -/

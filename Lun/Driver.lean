@@ -141,8 +141,8 @@ def functionsSource (spec : BuildSpec) : String :=
   s!"\ndef LunDriver.functionImpls : List LunDriver.FunctionImpl :=\n  [{", ".intercalate impls}]\n"
 
 /-- The executable. -/
-def mainSource (spec : BuildSpec) : String :=
-  let imports := (List.range spec.graphs.length).map fun j => s!"import {graphModule j}\n"
+def mainSource (spec : BuildSpec) (moduleForGraph : Nat → String := graphModule) : String :=
+  let imports := (List.range spec.graphs.length).map fun j => s!"import {moduleForGraph j}\n"
   let graphs := spec.graphs.map fun d =>
     let graphNamespace := if !d.dependencies.isEmpty then "ConstrainedGraphs" else if !d.inputTypes.isEmpty then "SourceConstrainedGraphs" else "Graphs"
     s!"({strLit d.name}, LunDriver.{graphNamespace}.{ident d.name})"
@@ -189,6 +189,24 @@ def files (d : Input) : List (String × String) :=
   , ("LunDriver/Main.lean", mainSource spec) ] ++
   spec.functions.zipIdx.map (fun (c, i) => (moduleFile (functionModule i), functionSource spec.opens c)) ++
   spec.graphs.zipIdx.map (fun (dg, j) => (moduleFile (graphModule j), graphSource spec.opens dg))
+
+/-- A staged DAG owns only its wiring and entry point. The previous cell build
+    supplies the checked function modules and runtime; its worker is never a
+    target of this Lake package. -/
+def dagFiles (spec : BuildSpec) (cells : System.FilePath) (toolchain : String)
+    (dependencies : List (String × System.FilePath)) (nativeLinkArgs : List String) : List (String × String) :=
+  let moduleForGraph := fun i : Nat => s!"LunDag.Graphs.G{i}"
+  let objects := (cells / ".lake" / "build" / "temporary.o").toString :: nativeLinkArgs
+  [("lakefile.lean",
+      "import Lake\nopen Lake DSL\n\npackage lun_dag\n\n" ++
+      String.join (dependencies.map fun (name, path) => s!"require {name.quote} from {path.toString.quote}\n") ++
+      s!"require lun_driver from {cells.toString.quote}\n\n" ++
+      "lean_lib LunDag\n\n" ++
+      "@[default_target]\nlean_exe «lun-driver» where\n  root := `LunDag.Main\n" ++
+      s!"  moreLinkArgs := #[{", ".intercalate (objects.map String.quote)}]\n"),
+   ("lean-toolchain", toolchain),
+   ("LunDag/Main.lean", mainSource spec moduleForGraph)] ++
+  spec.graphs.zipIdx.map (fun (graph, i) => (moduleFile (moduleForGraph i), graphSource spec.opens graph))
 
 /-- The build targets that check the functions (and build the project). -/
 def functionTargets (spec : BuildSpec) : List String :=

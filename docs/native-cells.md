@@ -50,6 +50,38 @@ checks graph structure and package admission and carries JSON events.
 
 ## Compilation and pinning
 
+### Build Cells first, then build the DAG
+
+The examples support both phases in one run (`--phase all`) or in two
+independent invocations:
+
+```sh
+Examples/run.sh --only invoice --phase cells --work-dir output/examples/invoice
+Examples/run.sh --only invoice --phase dag --work-dir output/examples/invoice
+```
+
+The Cell phase prints the `Cell files:` directory. It contains `.cell` ZIP
+archives and matching `*.selection.json` files for Linen's operator commands.
+The workspace also retains `cell-keyring.gpg` and the checked Lean build
+artifacts. Keep the workspace at the same path. The second phase checks and
+compiles the DAG wiring using those artifacts, then runs the graph with the
+original signed packages. The Cell compiler's private key is unnecessary.
+
+For example, from a Linen checkout with its `linen` executable built, use
+the workspace path for `WORK` and the printed directory for `CELL_DIR`:
+
+```sh
+lake env .lake/build/bin/linen cell signature "$WORK/cell-keyring.gpg" "$CELL_DIR/euros.selection.json"
+```
+
+The corresponding local `POST /v0/builds` requests add `"phase":"cells"` with
+no graphs, then `"phase":"dag"` with the graph declarations and the same pinned
+source, `open` and `functions`. The DAG status lists `cellBuild` and the original
+Cell pins. Changing wiring does not change the Cell build; changing source
+or function declarations requires a new Cell build.
+
+### Combined source builds
+
 The build request still declares `functions` and `graphs`. After checking the
 project uses the compiler's exact Lean toolchain (currently 4.36.0), the
 Lean signatures, graph layout and executable closure, Lun builds the driver
@@ -117,8 +149,9 @@ Set these three variables together before starting Lun:
 | `LUN_CELL_SIGNING_HOME` | Existing private compiler GnuPG directory |
 | `LUN_CELL_KEYRING` | Public keyring of trusted compiler signers |
 
-Lun creates no production keys. A build containing graphs fails with an
-actionable error if signing is unconfigured. GnuPG and `gpgv` must be installed.
+Lun creates no production keys. A build that produces Cells fails with an
+actionable error if signing is unconfigured. GnuPG and `gpgv` must be installed;
+the example archives also use `zip` and `unzip`.
 The Docker image includes them; operators mount/provision their keys separately.
 Only the public keyring is passed to the execution side. Signing-home variables
 and agent configuration are removed from project build/worker environments.
@@ -133,12 +166,12 @@ prove arbitrary code safe.
 For disposable local examples and regression suites only:
 
 ```sh
-Examples/run.sh ../linen
+Examples/run.sh --only all --linen ../linen
 test/e2e.sh ../linen
 ```
 
 The test helper creates keys in a private temporary directory and removes them
-and their agent afterward. The integration scripts and invoice example use
+and their agent afterward. The integration scripts and example launcher use
 disposable keys when no compiler is configured. For persistent ready builds,
 provision a persistent compiler key and public keyring.
 

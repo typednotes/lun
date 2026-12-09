@@ -13,7 +13,7 @@ For an already compiled Linen graph, use the separate
    the [Lode user guide](https://github.com/typednotes/lode/blob/main/docs/user-guide.md).
 2. Submit the published repository, branch and exact commit to `/v0/builds`,
    along with the function and graph declarations. For an unpublished local
-   example, use the [invoice demo](../Examples/run.sh) or the
+   example, use the [example launcher](../Examples/run.sh) or the
    [CLI and HTTP cookbook](user-guide.md#5-build-and-call-through-the-cli).
 3. Call the ready graph with its input values. Persist the returned `state`.
    Later calls send that state with changed inputs or at the requested

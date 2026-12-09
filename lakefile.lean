@@ -50,9 +50,8 @@ lean_lib LunTest where
 lean_exe lun where
   root := `Main
 
--- `Examples/Client.lean`: lun from a client's side (build a project, register
--- a graph with caller-owned state, update its inputs). `Examples/run.sh` runs it against
--- a local lun.
+-- Invoice and cookbook HTTP client: build projects and step graphs with
+-- caller-owned state. `Examples/run.sh` starts the local server.
 lean_exe «lun-example» where
   root := `Examples.Client
 

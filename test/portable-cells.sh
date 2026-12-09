@@ -3,10 +3,23 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
-if [[ -z "${LUN_CELL_SIGNING_KEY:-}" ]]; then
-  exec bash "$here/cell-compiler.sh" -- bash "$0" "$@"
+. "$root/scripts/common.sh"
+shell_cli_init portable_cells
+shell_checkout_options linen "$@"
+shell_checkout_setting linen LUN_LINEN_DIR ''
+if [[ "$shell_help" == 1 ]]; then
+  shell_checkout_help 'bash test/portable-cells.sh' linen 'Lun precompiled Cell integration tests' \
+    'bash test/portable-cells.sh --linen ../linen'
+  printf '\nBuilds and signs two local fixture releases. Requires Lean/Lake, jq, curl and GnuPG.\n'
+  printf 'LUN_E2E_TMPDIR or TMPDIR: %s. A disposable signing key is used unless configured.\n' "$(shell_temp_root)"
+  exit 0
 fi
-linen="$(cd "${1:-$root/../linen}" && pwd)"
+shell_resolve_checkout linen
+linen="$checkout"
+if [[ -z "${LUN_CELL_SIGNING_KEY:-}" ]]; then
+  exec bash "$here/cell-compiler.sh" -- bash "$0" --linen "$linen"
+fi
+shell_heading "Lun precompiled Cell integration tests · $linen"
 (cd "$linen" && lake build --wfail linen cell-integration cell-unary-fixture)
 (cd "$root" && lake build --wfail lun lun-test-peer)
 fixtures="$linen/.lake/build/bin"

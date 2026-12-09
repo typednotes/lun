@@ -1,5 +1,6 @@
 .lake/
 .lun/
+/.env
 __pycache__/
 
 # agents-md standard: local, generated and cached content

@@ -58,3 +58,10 @@
   for the current turn, including the first emissions of tied timer wake-ups,
   and persist typed state even if they emit nothing. No wait holds a worker
   open between calls.
+- **S9. Staged local builds.** A Cell-only request signs its checked
+  declarations and publishes `.cell` archives and selections. A DAG-only
+  request resolves the ready Cell build by its identical local source,
+  declarations and namespace opens. It verifies those packages against the
+  operator's public keyring, builds the wiring over the existing Lean build
+  artifacts, and stores the same package pins. It does not sign, replace, or
+  recompile the Cell worker. Missing or stale Cell build artifacts fail closed.

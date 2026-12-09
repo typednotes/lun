@@ -162,8 +162,21 @@ do
 ```
 
 ```sh
-Examples/run.sh ../linen
+Examples/run.sh --only all ../linen
 ```
+
+This runs the invoice and the [user-guide cookbook](Examples/guide/README.md)
+against one local Lun server. Run `Examples/run.sh` in a terminal to choose from
+the menu, or pass `--only invoice` or `--only cookbook` directly. The cookbook
+includes function calls, graph updates, producers, and observables, and advances
+scheduled examples without waiting in real time.
+
+To inspect or reuse the signed Cells, run `Examples/run.sh --only invoice
+--phase cells --work-dir output/examples/invoice`. It prints the directory
+containing the `.cell` files. Then run the same command with `--phase dag` to
+build the wiring and execute the graph against those Cells.
+
+The invoice walkthrough starts like this:
 
 ```
 ▸ start {"code":"","country":"FR","lines":[…]}

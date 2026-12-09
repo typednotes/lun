@@ -79,14 +79,21 @@ write projects for it. You can write and test a project yourself without Lode.
 
 ## 2. Try it before writing any code
 
-From the Lun repository root, run `Examples/run.sh` to see the invoice graph
-build and update its caller-owned state. Pass `../linen` to reuse a coordinated
-sibling checkout. The first native compilation can take a few minutes.
+From the Lun repository root, run `Examples/run.sh` in a terminal to choose the
+invoice, the cookbook, or both. The launcher uses one local Lun server. Use
+`--only invoice`, `--only cookbook`, or `--only all` to bypass the menu, and
+pass `--linen ../linen` to reuse a coordinated sibling checkout. The first
+native compilation can take a few minutes. The menu default and checkout are set
+in [`scripts/defaults.toml`](../scripts/defaults.toml); use `--config FILE` for an
+alternate file. Without terminal input the launcher uses the configured default
+without prompting. Set `NO_COLOR=1` for plain output.
 
 To send your own requests, use the [cookbook's CLI setup](#5-build-and-call-through-the-cli)
-and [HTTP equivalents](#6-use-the-same-operations-over-http). The same project
-contains [sequential producers](#sequential-producers-yield-inside-branches-and-loops);
-set `now` to the requested wake-up to try a timed recipe without sleeping.
+and [HTTP equivalents](#6-use-the-same-operations-over-http). The launcher's
+[cookbook scenarios](../Examples/guide/scenarios.json) drive the same graphs,
+including [sequential producers](#sequential-producers-yield-inside-branches-and-loops)
+and [observables](#observable-cells-and-simultaneous-inputs). The client sets
+`now` to the requested wake-up to run timed examples without sleeping.
 
 ## 3. What a Lean project contains
 
@@ -114,7 +121,7 @@ defaultTargets = ["Tutorial"]
 [[require]]
 name = "linen"
 git = "https://github.com/typednotes/linen"
-rev = "27c84c20b99f7b87b01a86c203c36e4f42323cee"
+rev = "4ec06e009eb2fcebcf4073f4235f392e11516764"
 
 [[lean_lib]]
 name = "Tutorial"
@@ -219,9 +226,9 @@ by these examples. An optional top-level `open` array can open your namespaces:
 {"open": ["Tutorial"]}
 ```
 
-The cookbook's [`build.json`](../Examples/guide/build.json) contains the complete
-declarations for every recipe in this guide. The manual commands below use that
-file, so all the named functions and graphs are available.
+The cookbook's [`build.json`](../Examples/guide/build.json) contains the base
+declarations used by the manual commands below. The producer and observable
+sections add their own declaration files.
 
 ## 5. Build and call through the CLI
 

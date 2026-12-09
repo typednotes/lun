@@ -3,11 +3,27 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
+. "$root/scripts/common.sh"
+shell_cli_init local
+shell_checkout_options linen "$@"
+shell_checkout_setting linen LUN_LINEN_DIR ''
+if [[ "$shell_help" == 1 ]]; then
+  shell_checkout_help 'bash test/local.sh' linen 'Lun folder, CLI and HTTP integration tests' 'bash test/local.sh'
+  printf '\nRequires Lean/Lake, jq, curl and GnuPG. Lake fetches the default Linen checkout if missing.\n'
+  printf 'LUN_E2E_TMPDIR or TMPDIR: %s.\n' "$(shell_temp_root)"
+  printf 'LUN_LIAISON_SDK_PATH defaults to .lake/packages/liaison. A disposable signing key is used unless configured.\n'
+  exit 0
+fi
+# Building the local server also fetches the configured default package on a
+# fresh checkout, so allow that one directory to be resolved after Lake runs.
+if [[ "$setting" != "$root/.lake/packages/linen" ]]; then shell_resolve_checkout linen; fi
 if [[ -z "${LUN_CELL_SIGNING_KEY:-}" ]]; then
-  exec bash "$here/cell-compiler.sh" -- bash "$0" "$@"
+  exec bash "$here/cell-compiler.sh" -- bash "$0" --linen "${checkout:-$setting}"
 fi
 (cd "$root" && lake build --wfail lun lun-test-peer >/dev/null)
-linen="$(cd "${1:-$root/.lake/packages/linen}" && pwd -P)"
+shell_resolve_checkout linen
+linen="$checkout"
+shell_heading "Lun folder, CLI and HTTP integration tests · $linen"
 work="$(mktemp -d "${LUN_E2E_TMPDIR:-${TMPDIR:-/tmp}}/lun-local.XXXXXX")"
 work="$(cd "$work" && pwd -P)"
 source="$work/local café"

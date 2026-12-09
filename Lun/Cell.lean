@@ -26,9 +26,12 @@ structure Contract where
 
 /-- Bind the formal contract and its codecs to the exact pinned source.
     A codec change at a later source revision cannot reuse this identity. -/
+def Contract.document (contract : Contract) : String :=
+  (Json.arr #["lun.cell.contract.v1", toJson contract]).compress
+
+/-- Digest of the exact archived contract record. -/
 def Contract.ref (contract : Contract) : IO (System.Cell.Ref .contract) := do
-  return ⟨← System.Cell.Digest.ofBytes
-    (Json.arr #["lun.cell.contract.v1", toJson contract]).compress.toUTF8⟩
+  return ⟨← System.Cell.Digest.ofBytes contract.document.toUTF8⟩
 
 /-- Host profile for the versioned invocation adapter, never read from a package. -/
 def Contract.runtime (contract : Contract) : IO System.Cell.Runtime := do
@@ -215,10 +218,10 @@ def Compiler.package (compiler : Compiler) (directory worker : FilePath)
   -- changing a package must not modify or invalidate the executor's code pages.
   let payload := directory / ".worker"
   IO.FS.writeBinFile payload artifact
-  let intent := System.Cell.Digest.ofBytes intent.compress.toUTF8
-  let policy := System.Cell.Digest.ofBytes policy.compress.toUTF8
-  let intent ← intent
-  let policy ← policy
+  let intentText := intent.compress
+  let policyText := policy.compress
+  let intent ← System.Cell.Digest.ofBytes intentText.toUTF8
+  let policy ← System.Cell.Digest.ofBytes policyText.toUTF8
   contracts.mapM fun (name, contract) => do
     let dir := directory / name
     IO.FS.createDirAll dir
@@ -236,6 +239,9 @@ def Compiler.package (compiler : Compiler) (directory worker : FilePath)
         "--pinentry-mode", "cancel", "--armor", "--detach-sign", "--local-user",
         compiler.fingerprint ++ "!", "--output", "-"] 30000 (input := some manifest.render)
     unless signed.ok do throw (IO.userError "cell compiler signing failed")
+    IO.FS.writeFile (dir / "intent.json") intentText
+    IO.FS.writeFile (dir / "constraints.json") policyText
+    IO.FS.writeFile (dir / "contract.json") contract.document
     IO.FS.writeFile (dir / "manifest.asc") signed.stdout
     IO.FS.writeFile (dir / "manifest.json") manifest.render
     let binding := { name, directory := dir.toString, pin := ← System.Cell.manifestPin manifest.render, contract }

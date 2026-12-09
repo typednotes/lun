@@ -1,16 +1,67 @@
 #!/usr/bin/env bash
 # Shared Typednotes release gate; keep publishing-repository copies identical.
-# Usage: bash ci/require-main-ci.sh <CI workflow filename> <version tag>
 # Trust boundary: GitHub's Actions API and the fetched Git refs. A PR result,
 # manual CI, or another commit's success cannot authorize publication.
 set -euo pipefail
 
 fail() { printf '::error::%s\n' "$*" >&2; exit 1; }
-[[ $# == 2 ]] || fail 'Expected a CI workflow filename and a version tag'
-workflow=$1
-tag=$2
 wait_seconds=${CI_WAIT_SECONDS:-7200}
 poll_seconds=${CI_POLL_SECONDS:-15}
+wait_source=${CI_WAIT_SECONDS:+CI_WAIT_SECONDS}
+poll_source=${CI_POLL_SECONDS:+CI_POLL_SECONDS}
+usage() {
+  if [[ -t 1 && "${TERM:-dumb}" != dumb && -z "${NO_COLOR+x}" ]]; then
+    printf '\033[1;36mVerify main CI for an exact release tag\033[0m\n'
+  else
+    printf 'Verify main CI for an exact release tag\n'
+  fi
+  cat <<EOF
+Usage: bash ci/require-main-ci.sh WORKFLOW TAG
+       bash ci/require-main-ci.sh --workflow WORKFLOW --tag TAG
+
+  -h, --help    Show this help and exit.
+  WORKFLOW      CI workflow filename, such as lean_action_ci.yml.
+  TAG           Release tag, such as v1.2.3.
+
+Missing workflow or tag prompts on a terminal. Automation must supply both.
+Requires git, gh, jq, origin/main, GITHUB_REPOSITORY (owner/repo), and
+GH_TOKEN with actions:read. If supplied, GITHUB_OUTPUT receives sha and tag.
+CI_WAIT_SECONDS: $wait_seconds seconds (range 0–7200; ${wait_source:-built-in default}).
+CI_POLL_SECONDS: $poll_seconds seconds (range 1–60; ${poll_source:-built-in default}).
+
+Example: bash ci/require-main-ci.sh lean_action_ci.yml v1.2.3
+EOF
+}
+prompt() {
+  [[ -t 0 ]] || fail "Missing $1; pass $2 (see --help)."
+  if [[ -t 2 && "${TERM:-dumb}" != dumb && -z "${NO_COLOR+x}" ]]; then
+    printf '\033[1;33m%s:\033[0m ' "$1" >&2
+  else
+    printf '%s: ' "$1" >&2
+  fi
+  IFS= read -r answer && [[ -n "$answer" ]] || fail "No $1 entered; pass $2."
+}
+workflow='' tag=''
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --workflow)
+      [[ -z "$workflow" && -n "${2:-}" && "$2" != -* ]] || fail 'Pass --workflow WORKFLOW once.'
+      workflow=$2; shift ;;
+    --tag)
+      [[ -z "$tag" && -n "${2:-}" && "$2" != -* ]] || fail 'Pass --tag TAG once.'
+      tag=$2; shift ;;
+    -*) fail "Unknown option: $1 (see --help)." ;;
+    *)
+      if [[ -z "$workflow" ]]; then workflow=$1
+      elif [[ -z "$tag" ]]; then tag=$1
+      else fail 'Expected one workflow filename and one tag (see --help).'
+      fi ;;
+  esac
+  shift
+done
+if [[ -z "$workflow" ]]; then prompt 'CI workflow filename' --workflow; workflow=$answer; fi
+if [[ -z "$tag" ]]; then prompt 'Version tag' --tag; tag=$answer; fi
 [[ "$wait_seconds" =~ ^(0|[1-9][0-9]{0,4})$ && "$wait_seconds" -le 7200 ]] || fail 'CI_WAIT_SECONDS must be 0..7200'
 [[ "$poll_seconds" =~ ^[1-9][0-9]?$ && "$poll_seconds" -le 60 ]] || fail 'CI_POLL_SECONDS must be 1..60'
 [[ "$workflow" =~ ^[A-Za-z0-9_-]+\.ya?ml$ ]] || fail 'Invalid CI workflow filename'

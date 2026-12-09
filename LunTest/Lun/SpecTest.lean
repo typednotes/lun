@@ -66,6 +66,19 @@ def mentions (j : Json) (s : String) : Bool := ((err j).splitOn s).length > 1
 #guard mentions (request (source := [("url", "file:///tmp/r")])) "local mode"
 #guard err (request (source := [("url", "file:///tmp/r")])) (allowLocal := true) == "ok"
 
+-- A staged DAG selects the same Cell request across distinct graph programs.
+private def staged (phase : String) (graphs : List Json := []) : Json :=
+  request (source := [("url", "file:///tmp/r")]) (graphs := graphs) (extra := [("phase", phase)])
+
+private def wiring := Json.mkObj [("name", "main"), ("program", "do\n  pure ()")]
+
+#guard (BuildSpec.parse (staged "cells") true).toOption.any (·.signsCells)
+#guard (BuildSpec.parse (staged "cells" [wiring]) true).isOk == false
+#guard (BuildSpec.parse (staged "dag") true).isOk == false
+#guard (BuildSpec.parse (request (extra := [("phase", "cells")])) true).isOk == false
+#guard ((BuildSpec.parse (staged "dag" [wiring]) true).toOption.map (·.cellSpec.canonical)) ==
+  ((BuildSpec.parse (staged "cells") true).toOption.map (·.canonical))
+
 def folder (fields : List (String × Json) := []) : Json :=
   (request).setObjVal! "source" (Json.mkObj (([("directory", "/tmp/local project")] : List (String × Json)) ++ fields))
 

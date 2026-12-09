@@ -382,11 +382,16 @@ These project rules take precedence over the Permissions section above.
   handshakes compiled code; an unused process binds once to an actor/entry point.
   There is no session API/storage: fresh authority is supplied on every call.
 - `Lun/Server.lean` — the HTTP routes. `Main.lean` — environment.
-- `Examples/` — `pricing/` (a user project: an invoice's functions),
-  `Client.lean` (`lake exe lun-example`: build, retain the invoice graph's state
-  in the caller, update inputs, print what changed; `--dot` draws it) and
-  `run.sh` (a local lun running the client). `docs/invoice.svg` is its
-  `--dot` output, rendered by Graphviz, shown in the README.
+- `Examples/` — `pricing/` (an invoice project), `guide/` (the cookbook's project,
+  declarations and scenarios), and `Client.lean` (`lake exe lun-example`: build,
+  retain graph state in the caller, update inputs and follow scheduled wake-ups).
+  `run.sh` runs both projects against one local Lun. `docs/invoice.svg` is the
+  invoice client's `--dot` output, rendered by Graphviz and shown in the README.
+- `scripts/defaults.toml` — checkout and example defaults for repository shell
+  launchers. Use `--help` to see effective values, `--config FILE` for an alternate
+  file, and `NO_COLOR=1` for plain terminal output. CLI options take precedence
+  over environment variables and TOML. `Examples/run.sh` offers an example menu
+  on a terminal; CI and piped invocations never prompt.
 - `test/fixture/` — a user project for the end-to-end test (functions that pass,
   `Fixture/Rejected.lean` for ones that must not). `test/e2e.sh` — the
   end-to-end test. The executables under `test/` are integration helpers,

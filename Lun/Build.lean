@@ -16,6 +16,10 @@
   5. **describe** it (`lun-driver describe`): the functions and each graph's
      structure, recorded in the status.
 
+  Staged local builds separate these responsibilities: the Cell build signs
+  archives, and DAG builds compile wiring against that build's checked Lean
+  artifacts and package pins.
+
   Everything about a build lives under `{workdir}/builds/{id}/`: `status.json`
   (the single source of truth, rewritten atomically at every step),
   `spec.json` (the request without credentials), `build.log`, `src/` and
@@ -72,8 +76,10 @@ structure Config where
   allowLocal : Bool := false
   /-- Local contract tests can consume an unpublished broker SDK checkout. -/
   liaisonSdkPath : Option FilePath := none
-  /-- Required for builds containing DAGs. Keys are selected by the operator. -/
+  /-- Signing keys for builds that produce Cells. Selected by the operator. -/
   cellCompiler : Option Cell.Compiler := none
+  /-- Public keyring for a server that only consumes existing Cells. -/
+  cellKeyring : Option FilePath := none
   /-- Read-only operator registry of precompiled Linen graph plans. -/
   portableGraphs : Option PortableGraph.Config := none
   salt : String
@@ -131,7 +137,8 @@ instance : ToJson Status where
      | some d => [("functions", (d.getObjVal? "functions").toOption.getD (Json.arr #[])),
                   ("graphs", (d.getObjVal? "graphs").toOption.getD (Json.arr #[])),
                   ("runtimeContract", (d.getObjVal? "runtimeContract").toOption.getD Json.null),
-                  ("cells", (d.getObjVal? "cells").toOption.getD (Json.arr #[]))]
+                  ("cells", (d.getObjVal? "cells").toOption.getD (Json.arr #[]))] ++
+                  ((d.getObjVal? "cellBuild").toOption.map (fun v => [("cellBuild", v)])).getD []
      | none => [])
 
 /-- Read a status back from its JSON. -/
@@ -144,7 +151,8 @@ def Status.ofJson (j : Json) : Except String Status := do
   let description := match j.getObjVal? "functions", j.getObjVal? "graphs" with
     | .ok c, .ok d => some (Json.mkObj ([("functions", c), ("graphs", d),
         ("cells", (j.getObjVal? "cells").toOption.getD (Json.arr #[]))] ++
-        (((j.getObjValAs? String "runtimeContract").toOption.map fun version => [("runtimeContract", Json.str version)]).getD [])))
+         (((j.getObjValAs? String "runtimeContract").toOption.map fun version => [("runtimeContract", Json.str version)]).getD []) ++
+         ((j.getObjVal? "cellBuild").toOption.map (fun v => [("cellBuild", v)])).getD []))
     | _, _ => none
   return { id, state, source, error, diagnostics, description }
 
@@ -260,7 +268,7 @@ private structure Prepared where
 private def Builder.prepare (b : Builder) (spec : BuildSpec) (status : Status) : IO Prepared := do
   let cfg := b.cfg
   let id := status.id
-  unless spec.graphs.isEmpty do
+  if spec.signsCells then
     let some compiler := cfg.cellCompiler
       | throw (IO.userError "DAG builds require LUN_CELL_SIGNING_KEY, LUN_CELL_SIGNING_HOME and LUN_CELL_KEYRING")
     compiler.check
@@ -280,29 +288,21 @@ private def Builder.prepare (b : Builder) (spec : BuildSpec) (status : Status) :
   let manifest ← IO.ofExcept (Manifest.parse (← IO.FS.readFile manifestFile) |>.mapError IO.userError)
   IO.ofExcept (Manifest.check manifest cfg.allowLocal |>.mapError IO.userError)
   let toolchain ← IO.FS.readFile toolchainFile
-  unless spec.graphs.isEmpty do
+  if spec.signsCells then
     let expected := "leanprover/lean4:v" ++ Lean.versionString
     unless toolchain.trimAscii.toString == expected do
       throw (IO.userError s!"native DAG cells require compiler toolchain {expected}; update the project's lean-toolchain")
   writeStatus cfg { status with state := .queued }
   return { project, manifest, toolchain }
 
-/-- Steps 3–5, generate, build and describe, under the build lock. -/
-private def Builder.compile (b : Builder) (spec : BuildSpec) (status : Status) (p : Prepared) :
-    IO Unit := do
-  let cfg := b.cfg
-  let id := status.id
-  let set (s : Status) := writeStatus cfg s
-  -- 3. generate
-  set { status with state := .building }
-  let driver := driverDir cfg id
-  if ← driver.pathExists then IO.FS.removeDirAll driver
+/-- Native link flags shared by Cell workers and DAG drivers. -/
+private def linkArgs : IO (List String) := do
   let pq ← System.Process.run "pkg-config" #["--libs", "libpq"] 30000 (env := credentialFreeEnv)
   unless pq.ok do throw (IO.userError "driver requires libpq development files (pkg-config --libs libpq)")
   let flags := (pq.stdout.trimAscii.toString.splitOn " ").filter (!·.isEmpty)
   -- A Linux -L<multiarch> shadows Lean's bundled glibc startup libraries.
   -- Name libpq outright, as Linen's executable-safe native recipe does.
-  let nativeLinkArgs ← if System.Platform.isOSX then
+  if System.Platform.isOSX then
     -- Driver modules loaded by dlopen can call this Lean runtime symbol.
     pure (flags ++ ["-Wl,-u,_lean_notify_assert"])
   else do
@@ -315,17 +315,17 @@ private def Builder.compile (b : Builder) (spec : BuildSpec) (status : Status) (
     -- loader metadata are retained. The linker flag is part of the build key.
     pure ("-Wl,--strip-all" :: (flags.filter (!·.startsWith "-L")).map
       (fun flag => if flag == "-lpq" then library.toString else flag))
-  let files := Driver.files
-    { spec, projectDir := ← IO.FS.realPath p.project, packageName := p.manifest.name
-      toolchain := p.toolchain, liaisonSdkPath := cfg.liaisonSdkPath, nativeLinkArgs
-      linenSource := p.manifest.packages.findSome? (fun package => if package.name == "linen" then some package.source else none) }
+private def writeDriver (driver : FilePath) (files : List (String × String)) : IO Unit := do
+  if ← driver.pathExists then IO.FS.removeDirAll driver
   for (path, contents) in files do
     let file := driver / path
     if let some dir := file.parent then IO.FS.createDirAll dir
     IO.FS.writeFile file contents
-  seedCache b id p.manifest
-  -- 4. build. Lake clones the project's dependencies (linen) with git.
-  let r ← System.Process.run "lake" #["build", "--wfail"] cfg.buildTimeoutMs (cwd := driver) (env := System.Process.hermeticGit ++ credentialFreeEnv)
+private def buildDriver (cfg : Config) (spec : BuildSpec) (status : Status) :
+    IO (Option (Json × Array Json)) := do
+  let id := status.id
+  let r ← System.Process.run "lake" #["build", "--wfail"] cfg.buildTimeoutMs
+    (cwd := driverDir cfg id) (env := System.Process.hermeticGit ++ credentialFreeEnv)
   appendLog cfg id r.stdout
   appendLog cfg id r.stderr
   unless r.ok do
@@ -333,40 +333,19 @@ private def Builder.compile (b : Builder) (spec : BuildSpec) (status : Status) (
     let error := match r.exitCode with
       | none => "the build timed out"
       | some _ => if diags.isEmpty then r.describe "lake build" else "the build failed"
-    set { status with
+    writeStatus cfg { status with
           state := .failed
           diagnostics := (diags.map (diagnosticJson spec)).toArray
           error := some error }
-    return
-  -- 5. describe
+    return none
   let d ← System.Process.run (driverExe cfg id).toString #["describe"] cfg.callTimeoutMs (env := driverEnv)
   unless d.ok do throw (IO.userError (d.describe "lun-driver describe"))
   let description ← IO.ofExcept (Json.parse d.stdout |>.mapError IO.userError)
-  let bindings ← if spec.graphs.isEmpty then pure [] else do
-    let some compiler := cfg.cellCompiler | throw (IO.userError "native cell compiler is not configured")
-    let contracts ← (← IO.ofExcept ((description.getObjValAs? (List Json) "functions").mapError IO.userError)).mapM fun function => do
-      let name ← IO.ofExcept ((function.getObjValAs? String "name").mapError IO.userError)
-      let contract ← IO.ofExcept ((function.getObjValAs? Cell.Contract "contract").mapError IO.userError)
-      pure (name, contract)
-    let lock ← IO.ofExcept ((Json.parse (← IO.FS.readFile (driver / "lake-manifest.json"))).mapError IO.userError)
-    let packages ← IO.ofExcept ((lock.getObjValAs? (List Json) "packages").mapError IO.userError)
-    let dependencies ← packages.mapM fun package => do
-      let name ← IO.ofExcept ((package.getObjValAs? String "name").mapError IO.userError)
-      let root ← if (package.getObjValAs? String "type").toOption == some "path" then do
-        let path ← IO.ofExcept ((package.getObjValAs? String "dir").mapError IO.userError)
-        pure (driver / path)
-        else pure (driver / ".lake" / "packages" / name)
-      return (name, (← Cell.hashTree root).hex)
-    let inputs : System.Cell.BuildInputs := {
-      sourceSha256 := ← Cell.hashTree p.project
-      wrapperSha256 := ← Cell.hashTree driver
-      dependenciesSha256 := ← System.Cell.Digest.ofBytes (toJson dependencies).compress.toUTF8
-      linkSha256 := ← Cell.hashLinkInputs (driver / ".lake" / "build" / "bin" / "lun-driver.rsp") nativeLinkArgs }
-    let cellsDir := buildDir cfg id / "cells"
-    if ← cellsDir.pathExists then IO.FS.removeDirAll cellsDir
-    compiler.package cellsDir (driverExe cfg id) contracts inputs spec.canonical
-      (Json.mkObj [("auditVersion", Cell.auditVersion), ("runtimeContract", Driver.runtimeContract),
-        ("functions", (spec.canonical.getObjVal? "functions").toOption.getD Json.null)])
+  let warnings := (Diagnostics.parse r.stdout).filter reportable
+  return some (description, (warnings.map (diagnosticJson spec)).toArray)
+
+private def Builder.ready (b : Builder) (status : Status) (description : Json)
+    (diagnostics : Array Json) (bindings : List Cell.Binding) : IO Unit := do
   let description := description.setObjVal! "cells" (toJson bindings)
   let graphDescriptions ← IO.ofExcept ((description.getObjValAs? (List Json) "graphs").mapError IO.userError)
   let graphDescriptions ← graphDescriptions.mapM fun graph => do
@@ -377,12 +356,95 @@ private def Builder.compile (b : Builder) (spec : BuildSpec) (status : Status) (
       | none => node
     return graph.setObjVal! "nodes" (toJson nodes)
   let description := description.setObjVal! "graphs" (toJson graphDescriptions)
-  discard <| b.workers.preload id (driverExe cfg id).toString driverEnv cfg.callTimeoutMs
-  let warnings := (Diagnostics.parse r.stdout).filter reportable
-  set { status with
-        state := .ready
-        description := some description
-        diagnostics := (warnings.map (diagnosticJson spec)).toArray }
+  discard <| b.workers.preload status.id (driverExe b.cfg status.id).toString driverEnv b.cfg.callTimeoutMs
+  writeStatus b.cfg { status with state := .ready, description := some description, diagnostics }
+
+private def resolvedDependencies (driver : FilePath) : IO (List (String × FilePath)) := do
+  let lock ← IO.ofExcept ((Json.parse (← IO.FS.readFile (driver / "lake-manifest.json"))).mapError IO.userError)
+  let packages ← IO.ofExcept ((lock.getObjValAs? (List Json) "packages").mapError IO.userError)
+  packages.mapM fun package => do
+    let name : String ← IO.ofExcept ((package.getObjValAs? String "name").mapError IO.userError)
+    let root ← if (package.getObjValAs? String "type").toOption == some "path" then do
+      let path ← IO.ofExcept ((package.getObjValAs? String "dir").mapError IO.userError)
+      pure (driver / path)
+      else pure (driver / ".lake" / "packages" / name)
+    return (name, ← IO.FS.realPath root)
+
+/-- Generate a source driver and sign its worker where requested. -/
+private def Builder.compile (b : Builder) (spec : BuildSpec) (status : Status) (p : Prepared) : IO Unit := do
+  let cfg := b.cfg
+  let id := status.id
+  writeStatus cfg { status with state := .building }
+  let driver := driverDir cfg id
+  let nativeLinkArgs ← linkArgs
+  let files := Driver.files
+    { spec, projectDir := ← IO.FS.realPath p.project, packageName := p.manifest.name
+      toolchain := p.toolchain, liaisonSdkPath := cfg.liaisonSdkPath, nativeLinkArgs
+      linenSource := p.manifest.packages.findSome? (fun package => if package.name == "linen" then some package.source else none) }
+  writeDriver driver files
+  seedCache b id p.manifest
+  let some (description, diagnostics) ← buildDriver cfg spec status | return
+  let bindings ← if !spec.signsCells then pure [] else do
+    let some compiler := cfg.cellCompiler | throw (IO.userError "native cell compiler is not configured")
+    let contracts ← (← IO.ofExcept ((description.getObjValAs? (List Json) "functions").mapError IO.userError)).mapM fun function => do
+      let name ← IO.ofExcept ((function.getObjValAs? String "name").mapError IO.userError)
+      let contract ← IO.ofExcept ((function.getObjValAs? Cell.Contract "contract").mapError IO.userError)
+      pure (name, contract)
+    let dependencies ← (← resolvedDependencies driver).mapM fun (name, root) => do
+      return (name, (← Cell.hashTree root).hex)
+    let inputs : System.Cell.BuildInputs := {
+      sourceSha256 := ← Cell.hashTree p.project
+      wrapperSha256 := ← Cell.hashTree driver
+      dependenciesSha256 := ← System.Cell.Digest.ofBytes (toJson dependencies).compress.toUTF8
+      linkSha256 := ← Cell.hashLinkInputs (driver / ".lake" / "build" / "bin" / "lun-driver.rsp") nativeLinkArgs }
+    let cellsDir := buildDir cfg id / "cells"
+    if ← cellsDir.pathExists then IO.FS.removeDirAll cellsDir
+    let bindings ← compiler.package cellsDir (driverExe cfg id) contracts inputs spec.canonical
+      (Json.mkObj [("auditVersion", Cell.auditVersion), ("runtimeContract", Driver.runtimeContract),
+        ("functions", (spec.canonical.getObjVal? "functions").toOption.getD Json.null)])
+    if spec.phase != .cells then pure bindings else
+      bindings.mapM fun binding => do
+        let archive := cellsDir / (binding.name ++ ".cell")
+        System.Cell.packArchive binding.pin compiler.keyring ⟨binding.directory⟩ archive
+        let selection := Json.mkObj [("location", toJson archive.toString),
+          ("pin", toJson binding.pin), ("runtime", toJson (← binding.contract.runtime))]
+        IO.FS.writeFile (cellsDir / (binding.name ++ ".selection.json")) selection.pretty
+        return { binding with directory := archive.toString }
+  b.ready status description diagnostics bindings
+
+private def Config.verificationKeyring (cfg : Config) : Option FilePath :=
+  (cfg.cellCompiler.map (·.keyring)).or cfg.cellKeyring
+
+/-- Build wiring from a ready Cell build identified by this exact request's source
+    and declarations. The staged driver never invokes the Cell compiler. -/
+private def Builder.compileDag (b : Builder) (spec : BuildSpec) (status : Status) : IO Unit := do
+  let cfg := b.cfg
+  let cellId ← buildId cfg spec.cellSpec
+  let missing := IO.userError "no matching ready Cell build; submit the same source and function declarations with phase 'cells' first"
+  let some cells ← readStatus cfg cellId | throw missing
+  let some description := cells.description | throw missing
+  unless cells.state == .ready &&
+    (description.getObjValAs? String "runtimeContract").toOption == some Driver.runtimeContract do
+    throw missing
+  let bindings ← IO.ofExcept ((description.getObjValAs? (List Cell.Binding) "cells").mapError IO.userError)
+  unless bindings.map (·.name) == spec.functions.map (·.name) do throw missing
+  let some keyring := cfg.verificationKeyring
+    | throw (IO.userError "LUN_CELL_KEYRING is required for staged DAGs")
+  for binding in bindings do
+    discard <| binding.admit binding.contract keyring
+  let cellDriver := driverDir cfg cellId
+  let check ← System.Process.run "lake" #["--no-build", "build", "--wfail"] cfg.buildTimeoutMs
+    (cwd := cellDriver) (env := System.Process.hermeticGit ++ credentialFreeEnv)
+  unless check.ok do
+    appendLog cfg status.id (check.stdout ++ "\n" ++ check.stderr)
+    throw (IO.userError "the Cell build's checked Lean artifacts are missing or stale; build Cells in a new workspace")
+  let toolchain ← IO.FS.readFile (cellDriver / "lean-toolchain")
+  let dependencies ← resolvedDependencies cellDriver
+  writeStatus cfg { status with state := .building }
+  writeDriver (driverDir cfg status.id)
+    (Driver.dagFiles spec (← IO.FS.realPath cellDriver) toolchain dependencies (← linkArgs))
+  let some (description, diagnostics) ← buildDriver cfg spec status | return
+  b.ready status (description.setObjVal! "cellBuild" (toJson cellId)) diagnostics bindings
 
 /-- Record a failure in the status. -/
 private def Builder.fail (b : Builder) (status : Status) (e : IO.Error) : IO Unit := do
@@ -397,6 +459,10 @@ private def Builder.attempt (b : Builder) (spec : BuildSpec) (status : Status) (
 /-- Run a build to completion: fetch at once, then compile one at a time. -/
 private def Builder.run (b : Builder) (spec : BuildSpec) (status : Status) : IO Unit := do
   try
+    if spec.phase == .dag then
+      b.lock.atomically (m := IO) (monadLift
+        (try b.compileDag spec status catch e => b.fail status e) : Std.AtomicT Unit IO Unit)
+      return
     match ← (b.prepare spec status).toBaseIO with
     | .error e => b.fail status e
     | .ok p =>
@@ -478,8 +544,8 @@ def Builder.call (b : Builder) (id kind name : String) (request : String) : IO A
   let mut protectedFields : List (String × Json) := []
   for name in runtimeEnvironmentNames do
     if let some value ← IO.getEnv name then protectedFields := (name, Json.str value) :: protectedFields
-  if let some compiler := b.cfg.cellCompiler then
-    protectedFields := ("LUN_CELL_KEYRING", toJson compiler.keyring.toString) :: protectedFields
+  if let some keyring := b.cfg.verificationKeyring then
+    protectedFields := ("LUN_CELL_KEYRING", toJson keyring.toString) :: protectedFields
   protectedFields := ("LUN_CELL_CALL_TIMEOUT_MS", toJson b.cfg.callTimeoutMs) :: protectedFields
   let cells := (s.description.bind fun d => (d.getObjVal? "cells").toOption).getD (Json.arr #[])
   let req := ((((req.setObjVal! "_runtime" (Json.mkObj protectedFields)).setObjVal! "_cells" cells).setObjVal! "liaisonUrl"

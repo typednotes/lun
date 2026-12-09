@@ -7,6 +7,15 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 
 ## [Unreleased]
 
+### Changed
+
+- Run the invoice and all cookbook graphs, producers, and observables with
+  `Examples/run.sh` using one local server and the same client.
+- Add terminal help, argument prompts and configurable checkout defaults to the
+  shell launchers. `Examples/run.sh` offers an interactive example picker.
+- Split local example builds into a signed `.cell` archive phase and a separate
+  DAG phase that reuses the same packages without signing or rebuilding them.
+
 ## [0.6.0] — 2026-12-09
 
 ### Added

@@ -4,15 +4,25 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
-if [[ "${1:-}" == --help ]]; then
-  echo "Usage: bash test/runtime.sh [LIAISON_DIR]"
-  echo "Build the sibling Liaison executable first; put initdb, pg_ctl and psql on PATH."
+. "$root/scripts/common.sh"
+shell_cli_init runtime
+shell_checkout_options liaison "$@"
+shell_checkout_setting liaison LUN_LIAISON_DIR ''
+if [[ "$shell_help" == 1 ]]; then
+  shell_checkout_help 'bash test/runtime.sh' liaison 'Lun broker and PostgreSQL integration tests' \
+    'bash test/runtime.sh --liaison ../liaison'
+  printf '\nBuild Liaison first (lake build liaison in its checkout), then put initdb, pg_ctl and psql on PATH.\n'
+  printf 'Also requires Lean/Lake, jq, curl and OpenSSL. LUN_E2E_TMPDIR or TMPDIR: %s.\n' "$(shell_temp_root)"
   exit 0
 fi
-liaison="$(cd "${1:-$root/../liaison}" && pwd -P)"
+shell_resolve_checkout liaison
+liaison="$checkout"
 broker="$liaison/.lake/build/bin/liaison"
-[[ -x "$broker" ]] || { echo "Missing $broker; build liaison in $liaison" >&2; exit 1; }
-for command in initdb pg_ctl psql; do command -v "$command" >/dev/null; done
+[[ -x "$broker" ]] || shell_die "Missing $broker; run lake build liaison in $liaison."
+for command in initdb pg_ctl psql; do
+  command -v "$command" >/dev/null || shell_die "Missing $command; add PostgreSQL's binaries to PATH."
+done
+shell_heading "Lun broker and PostgreSQL integration tests · $liaison"
 (cd "$root" && lake build --wfail lun lun-test-peer lun-test-warrant >/dev/null)
 bin="$root/.lake/build/bin"
 work="$(mktemp -d "${LUN_E2E_TMPDIR:-${TMPDIR:-/tmp}}/lun-runtime.XXXXXX")"
