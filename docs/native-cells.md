@@ -98,7 +98,7 @@ after abrupt parent failure.
 The incremental algorithm, input ordering, burst budget and `nextCallAt` contract
 are unchanged. Caller-owned state additionally binds exact manifest pins. Rebuild
 legacy artifacts and begin with fresh state when adopting the
-`stateless-cells-v6` runtime. Standalone function endpoints continue to use their
+`stateless-cells-v7` runtime. Standalone function endpoints continue to use their
 audited, canonical in-process interpreter; the native-cell requirement applies
 to DAG execution.
 

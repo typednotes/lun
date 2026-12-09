@@ -62,7 +62,7 @@ import Linen.Text.XML
 
 namespace LunDriver
 
-def runtimeContract : String := "stateless-cells-v6"
+def runtimeContract : String := "stateless-cells-v7"
 
 open Lean Control.Monad.Effect Control.Reactive
 
@@ -1030,7 +1030,7 @@ structure ProducerStep where
 
 /-- Producers have ordinary graph arguments followed by the executor's clock
     and optional continuation. Only emitted `B`s become observable values. -/
-class ProducerType (σ : Type 1) where
+class ProducerType (σ : Type u) where
   Args : List Type
   Out : Type
   arity : Nat
@@ -1038,6 +1038,18 @@ class ProducerType (σ : Type 1) where
   validateState : Json → Except String Unit
   validateValue : Json → Except String Unit
   validateArgs : List Json → Except String Unit
+
+/-- Adapt the implementation, preserving the producer's public ports and codecs. -/
+@[instance_reducible]
+def ProducerType.contramap {σ : Type u} {ρ : Type v} [p : ProducerType ρ]
+    (lower : σ → ρ) : ProducerType σ where
+  Args := p.Args
+  Out := p.Out
+  arity := p.arity
+  call f := p.call (lower f)
+  validateState := p.validateState
+  validateValue := p.validateValue
+  validateArgs := p.validateArgs
 
 instance (priority := high) instProducerTypeStep {S β : Type} {effs : List (Type → Type)}
     [FromJson S] [ToJson S] [FromJson β] [ToJson β] [Handlers effs Execution] :
@@ -1058,7 +1070,7 @@ instance (priority := high) instProducerTypeStep {S β : Type} {effs : List (Typ
   validateValue value := (fromJson? value : Except String β).map fun _ => ()
   validateArgs args := if args.isEmpty then .ok () else .error "too many producer arguments"
 
-instance instProducerTypeArrow {α : Type} {σ : Type 1} [FromJson α] [ProducerType σ] :
+instance instProducerTypeArrow {α : Type} {σ : Type u} [FromJson α] [ProducerType σ] :
     ProducerType (α → σ) where
   Args := α :: ProducerType.Args σ
   Out := ProducerType.Out σ
@@ -1092,6 +1104,8 @@ structure FunctionImpl where
   arity : Nat
   call : List Json → Execution Json
   producer : Option ProducerImpl := none
+  observable : Bool := false
+  observer : Bool := false
   /-- Actual declaration checked by the elaborator, independent of metadata. -/
   declaration : String := ""
   source : Option System.Cell.GitSource := none
@@ -1106,11 +1120,14 @@ def FunctionImpl.ofFn {σ : Type 1} [FunctionType σ] (name signature : String) 
 
 /-- Package a producer. It is executed through graph steps, which own its state
     and schedule, rather than through the single-result function endpoint. -/
-def FunctionImpl.ofProducer {σ : Type 1} [ProducerType σ] (name signature : String) (f : σ) : FunctionImpl :=
+def FunctionImpl.ofProducer {σ : Type u} [ProducerType σ] (name signature : String) (f : σ)
+    (observable observer : Bool) : FunctionImpl :=
   { name, signature, arity := ProducerType.arity σ
     call := fun _ => throw (IO.userError "a producer must be called through a graph")
     validateArgs := ProducerType.validateArgs (σ := σ)
     validateValue := ProducerType.validateValue (σ := σ)
+    observable
+    observer
     producer := some { call := ProducerType.call f
                        validateState := ProducerType.validateState (σ := σ)
                        validateValue := ProducerType.validateValue (σ := σ) } }
@@ -1126,7 +1143,9 @@ def FunctionImpl.withSource (c : FunctionImpl) (text : String) : FunctionImpl :=
 /-- The cell's contract comes from checked Lean dictionaries and pinned source. -/
 def FunctionImpl.contract (c : FunctionImpl) : Except String Lun.Cell.Contract := do
   let some source := c.source | throw s!"function '{c.name}' has no checked cell source"
-  return { source, signature := c.signature, arity := c.arity, producer := c.producer.isSome }
+  return {
+    source, signature := c.signature, arity := c.arity, producer := c.producer.isSome
+    observable := c.observable, observer := c.observer }
 
 /-- Values travel through a graph wrapped: `{"ok": v}` for a value,
     `{"error": e}` for a function that failed, `{"blocked": true}` for a function not
@@ -1171,7 +1190,9 @@ def allowedEffects : List (Name × Name) :=
 /-- The `Handler`/`Handlers` instances a function's runner may be built from. -/
 def allowedInstances : List Name :=
   [``instHandlersNil, ``instHandlersCons, ``instFunctionTypeUnit, ``instFunctionTypeArrow,
-    ``instFunctionTypeEff, ``instProducerTypeStep, ``instProducerTypeArrow] ++ allowedEffects.map Prod.snd
+     ``instFunctionTypeEff, ``instProducerTypeStep, ``instProducerTypeArrow,
+     `LunDriver.instProducerTypeObservableEff, `LunDriver.instProducerTypeObservable,
+     `LunDriver.instProducerTypeOccurrence] ++ allowedEffects.map Prod.snd
 
 /-- The elements of a list literal, reducing it first if it is not one. -/
 def listElems (e : Expr) : MetaM (List Expr) := do
@@ -1228,23 +1249,29 @@ def checkExecutable (roots : List Name) : MetaM Unit := do
       unless trusted implementation do todo := implementation :: todo
   unless todo.isEmpty do throwError "the function is too large to audit"
 
-/-- The effect row and result a function's signature ends in:
-    `α₁ → … → αₙ → Eff effs β`, non-dependent. -/
-def functionRow (sig : Expr) : MetaM (Expr × Expr) :=
+/-- Read the row and result of a nondependent signature. A direct Observable
+    has no constructing effects; other cells declare their row in `Eff`. -/
+def functionRow (sig : Expr) (observable : Bool := false) : MetaM (Expr × Expr) :=
   forallTelescopeReducing sig fun xs body => do
     for h : i in [0:xs.size] do
       let x := xs[i].fvarId!
       let later ← (xs.extract (i + 1) xs.size).mapM inferType
       if body.containsFVar x || later.any (·.containsFVar x) then
         throwError "a function's signature cannot be a dependent function type"
+    if observable && body.isAppOfArity `Control.Observable 1 then
+      return (← mkListLit (← inferType (mkConst ``Id [.zero])) [], body)
     unless body.isAppOfArity ``Eff 2 do
       throwError "a function must return `Eff effs β`, not{indentExpr body}"
-    return (body.getArg! 0, body.getArg! 1)
+    let result := body.getArg! 1
+    if observable && !(← whnf result).isAppOfArity `Control.Observable 1 then
+      throwError "an observable must return `Control.Observable B` or `Eff effs (Control.Observable B)`"
+    return (body.getArg! 0, result)
 
 /-- Check `fn` at `sig` and return its resolved declaration for the manifest.
     Reuse this resolution: elaborating again without the signature can leave
     a polymorphic function's typeclass arguments undetermined. -/
-def checkFunction (fn : Ident) (sig : Term) (producer : Bool := false) : TermElabM Name := do
+def checkFunction (fn : Ident) (sig : Term) (producer : Bool := false) (observable : Bool := false)
+    (observer : Bool := false) : TermElabM Name := do
   let expected ← elabType sig
   synthesizeSyntheticMVarsNoPostponing
   let expected ← instantiateMVars expected
@@ -1265,7 +1292,15 @@ def checkFunction (fn : Ident) (sig : Term) (producer : Bool := false) : TermEla
   unless head.isConstOf const do
     throwError "`{const}` has type{indentExpr info.type}\nwhich only matches the declared signature \
       through a coercion{indentExpr e}"
-  let (row, _) ← functionRow expected
+  let (row, result) ← functionRow expected observable
+  if producer && !observable && (← whnf result).isAppOfArity `Control.Observable 1 then
+    throwError "a returning Observable must be declared with `observable:true`"
+  if observer then
+    forallTelescopeReducing expected fun args _ => do
+      unless args.size > 2 do throwError "an observer needs at least one occurrence port"
+      for arg in args.extract 0 (args.size - 2) do
+        unless (← whnf (← inferType arg)).isAppOfArity `Control.Observable.Occurrence 1 do
+          throwError "an observer's graph arguments must have type `Control.Observable.Occurrence A`"
   for eff in ← listElems row do
     let some effName := eff.getAppFn.constName?
       | throwError "the effect{indentExpr eff}\nis not a named effect"
@@ -1279,7 +1314,8 @@ def checkFunction (fn : Ident) (sig : Term) (producer : Bool := false) : TermEla
   checkInstance (← synthInstance (mkApp2 (mkConst ``Handlers) row (mkConst ``Execution)))
   if (← collectAxioms const).contains ``sorryAx then
     throwError "`{const}` depends on `sorry`"
-  let runner ← synthInstance (mkApp (mkConst (if producer then ``ProducerType else ``FunctionType)) expected)
+  let runnerType ← mkAppM (if producer then ``ProducerType else ``FunctionType) #[expected]
+  let runner ← synthInstance runnerType
   checkInstance runner
   checkExecutable (e.getUsedConstants.toList ++ runner.getUsedConstants.toList)
   return const
@@ -1375,10 +1411,10 @@ def functionRef {σ : Type 1} [FunctionType σ] (c : FunctionImpl) : FunctionRef
   Combine.collect (applyFunction c (FunctionType.Out σ)) [] (FunctionType.Args σ)
 
 /-- The same graph application interface, with the producer's emitted type. -/
-abbrev ProducerRef (σ : Type 1) [ProducerType σ] : Type :=
+abbrev ProducerRef (σ : Type u) [ProducerType σ] : Type :=
   Combine IO Json (ProducerType.Args σ) (ProducerType.Out σ)
 
-def producerRef {σ : Type 1} [ProducerType σ] (c : FunctionImpl) : ProducerRef σ :=
+def producerRef {σ : Type u} [ProducerType σ] (c : FunctionImpl) : ProducerRef σ :=
   Combine.collect (applyFunction c (ProducerType.Out σ)) [] (ProducerType.Args σ)
 
 -- ── Embedded source text ────────────────────────────────────────────────────
@@ -1434,18 +1470,23 @@ elab "lun_function " name:str " := " fn:ident " : " sig:str : command => do
 
 /-- Check and register a resumable producer using the same closure/effect audit
     as a single-result function. -/
-elab "lun_producer " name:str " := " fn:ident " : " sig:str : command => do
+elab "lun_producer " mode:(ident)? name:str " := " fn:ident " : " sig:str : command => do
   let sigStx ← parseEmbeddedTerm sig
-  let checked ← liftTermElabM (checkFunction fn sigStx true)
+  let observable := mode.any (·.getId == `observable)
+  let observer := mode.any (·.getId == `observer)
+  if mode.isSome && !(observable || observer) then throwError "unknown producer mode"
+  let checked ← liftTermElabM (checkFunction fn sigStx true observable observer)
   let n := dottedName name.getString
   let sigId := mkIdent (`LunDriver.Sig ++ n)
   let implId := mkIdent (`LunDriver.Impl ++ n)
   let functionId := mkIdent (`LunDriver.Functions ++ n)
   let sigText := Syntax.mkStrLit sig.getString
   let declaration := Syntax.mkStrLit checked.toString
-  elabCommand (← `(abbrev $sigId : Type 1 := $sigStx))
+  let flag ← if observable then `(true) else `(false)
+  let observing ← if observer then `(true) else `(false)
+  elabCommand (← `(abbrev $sigId := $sigStx))
   elabCommand (← `(def $implId : LunDriver.FunctionImpl :=
-    { LunDriver.FunctionImpl.ofProducer $name $sigText ($fn : $sigId) with declaration := $declaration }))
+    { LunDriver.FunctionImpl.ofProducer $name $sigText ($fn : $sigId) $flag $observing with declaration := $declaration }))
   elabCommand (← `(def $functionId : LunDriver.ProducerRef $sigId := LunDriver.producerRef $implId))
 
 /-- A producer's output constraint applies to each emitted value, not its step
@@ -1871,7 +1912,18 @@ def GraphImpl.inputNames (d : GraphImpl) : List String :=
 structure ProducerContinuation where
   value : Json
   nextCallAt : Nat
+  arguments : List Json
   deriving ToJson, FromJson
+
+/-- Inputs sampled when an observable edge fires, including the argument that
+    blocked it. A later source update cannot change an existing subscription. -/
+inductive Subscription where
+  | ready (arguments : List Json)
+  | blocked (source : Nat)
+  deriving ToJson, FromJson
+
+/-- Limit retained observable subscriptions in addition to the per-call budget. -/
+def maxQueuedSubscriptions : Nat := 4096
 
 /-- All mutable execution data belongs to the caller. `pending` retains burst
     emissions when the per-call work budget is reached. No authority is stored. -/
@@ -1883,18 +1935,21 @@ structure GraphState where
   now : Nat
   outcomes : Array Json
   continuations : Array (Option ProducerContinuation)
+  observerStates : Array (Option Lun.Cell.Continuation)
   pending : List (Nat × Json) := []
+  subscriptions : List (Nat × Subscription) := []
   deriving ToJson, FromJson
 
 /-- Bind state to the exact labelled graph and declared function signatures. -/
 def GraphImpl.stateIdentity (d : GraphImpl) : Json :=
   Json.mkObj [("kinds", toJson d.kinds), ("labels", toJson (d.graph.labels.map toString)),
-    ("functions", toJson (d.functions.map fun c => (c.name, c.signature, c.producer.isSome))),
+    ("functions", toJson (d.functions.map fun c => (c.name, c.signature, c.producer.isSome, c.observable, c.observer))),
     ("cells", toJson d.cellPins)]
 
-def GraphImpl.producerAt (d : GraphImpl) (i : Nat) : Option ProducerImpl := do
+/-- Resolve a graph placement to its checked implementation. -/
+def GraphImpl.functionAt (d : GraphImpl) (i : Nat) : Option FunctionImpl := do
   let .apply name _ ← d.kinds[i]? | none
-  (← d.functions.find? (·.name == name)).producer
+  d.functions.find? (·.name == name)
 
 /-- Validate the complete state before running any effects. State is data from
     the caller's database, never a source of permissions or runtime context. -/
@@ -1902,7 +1957,7 @@ def GraphState.ofJson (d : GraphImpl) (build graphName : String) (j : Json) : Ex
   let s : GraphState ← fromJson? j
   unless s.contract == runtimeContract && s.build == build && s.graphName == graphName &&
       s.identity == d.stateIdentity && s.outcomes.size == d.graph.size &&
-      s.continuations.size == d.graph.size do
+      s.continuations.size == d.graph.size && s.observerStates.size == d.graph.size do
     throw "the state is not one of this compiled graph's"
   for i in [0:s.outcomes.size] do
     let outcome := s.outcomes[i]!
@@ -1919,25 +1974,37 @@ def GraphState.ofJson (d : GraphImpl) (build graphName : String) (j : Json) : Ex
         unless (d.argsOf i).any (fun arg => d.idOf arg == skipped) do throw "invalid skipped node in graph state"
       else throw "invalid node outcome in graph state"
     if let some continuation := s.continuations[i]! then
-      let some producer := d.producerAt i | throw "a non-producer has a continuation"
+      let some fn := d.functionAt i | throw "a non-producer has a continuation"
+      let some producer := fn.producer | throw "a non-producer has a continuation"
+      if fn.observer then throw "an observer has no scheduled continuation"
       producer.validateState continuation.value
+      fn.validateArgs continuation.arguments
+    if let some saved := s.observerStates[i]! then
+      let some fn := d.functionAt i | throw "invalid observer state placement"
+      unless fn.observer do throw "a non-observer has observer state"
+      let some producer := fn.producer | throw "invalid observer implementation"
+      producer.validateState saved.value
   for (i, value) in s.pending do
-    let some producer := d.producerAt i | throw "a pending emission is not from a producer"
+    let some producer := (d.functionAt i).bind (·.producer)
+      | throw "a pending emission is not from a producer"
     producer.validateValue value
+  unless s.subscriptions.length ≤ maxQueuedSubscriptions do throw "too many queued observable subscriptions"
+  for (i, subscription) in s.subscriptions do
+    let some fn := d.functionAt i | throw "invalid queued observable placement"
+    unless fn.observable do throw "a queued subscription must target an observable"
+    match subscription with
+    | .ready arguments => fn.validateArgs arguments
+    | .blocked source =>
+      unless (d.argsOf i).contains source do throw "invalid queued blocked source"
   return s
 
-/-- A node's outcome, from the value it last emitted: `{"output": v}`, its
-    function's `{"error": e}`, or `{"skipped": j}` (`j` its first argument without
-    a value); `outcomes` holds the outcomes of the nodes before it. -/
-def GraphImpl.outcomeOf (d : GraphImpl) (outcomes : Array Json) (i : Nat) (v : Json) : Json :=
-  match v.getObjVal? "ok", v.getObjValAs? String "error" with
-  | .ok out, _ => Json.mkObj [("output", out)]
-  | _, .ok e => Json.mkObj [("error", e)]
-  | _, _ =>
-    let hasValue (j : Nat) : Bool := ((outcomes[j]?).bind (·.getObjVal? "output" |>.toOption)).isSome
-    match (d.argsOf i).find? (!hasValue ·) with
-    | some j => Json.mkObj [("skipped", d.idOf j)]
-    | none => Json.mkObj [("error", "no value")]
+/-- Unwrap a node occurrence and translate an internal blocked source into
+    its public graph id. -/
+def GraphImpl.outcomeOf (d : GraphImpl) (v : Json) : Json :=
+  if let .ok output := v.getObjVal? "ok" then Json.mkObj [("output", output)]
+  else if let .ok error := v.getObjValAs? String "error" then Json.mkObj [("error", error)]
+  else if let .ok source := v.getObjValAs? Nat "blocked" then Json.mkObj [("skipped", d.idOf source)]
+  else Json.mkObj [("error", "no value")]
 
 /-- The value an input is fed: its value, or (`none`) a missing input's error. -/
 def inputValue (v : Option Json) (name : String) : Json :=
@@ -1958,7 +2025,8 @@ def GraphImpl.checkedInput (d : GraphImpl) (name : String) (json : Json) : Excep
 def GraphImpl.initial (d : GraphImpl) (build graphName : String) : GraphState :=
   { build, graphName, identity := d.stateIdentity, now := 0
     outcomes := Array.replicate d.graph.size Json.null
-    continuations := Array.replicate d.graph.size none }
+    continuations := Array.replicate d.graph.size none
+    observerStates := Array.replicate d.graph.size none }
 
 /-- Start sources are fed once, only when the request has no previous state. -/
 def GraphImpl.starts (d : GraphImpl) : List (Nat × Json) :=
@@ -1994,63 +2062,94 @@ def GraphImpl.nodesJson (d : GraphImpl) (st : GraphState) (is : List Nat) : Json
       | _ => []
     Json.mkObj (d.nodeJson i ++ result)
 
-/-- Wrap a stored outcome for the canonical function interpreter. -/
-def outcomeValue (outcome : Json) : Json :=
-  match outcome.getObjVal? "output", outcome.getObjValAs? String "error" with
-  | .ok value, _ => okValue value
-  | _, .ok error => failedValue error
-  | _, _ => blockedValue
-
-/-- Execute one node. An argument event restarts a producer and cancels its
-    older queued emissions; a scheduled wake-up resumes its continuation. -/
-def GraphImpl.executeNode (d : GraphImpl) (st : GraphState) (i now : Nat)
-    (resume : Bool := false) : IO (GraphState × List Json) := do
-  let some (.apply name ids) := d.kinds[i]? | return (st, [])
-  let some c := d.functions.find? (·.name == name) | return (st, [])
-  let continuation := if resume then (st.continuations[i]!).map (·.value) else none
-  let st := { st with continuations := st.continuations.set! i none
-                      pending := if resume then st.pending else st.pending.filter (fun item => item.1 != i) }
-  if ids.any (fun arg => st.outcomes[arg]! == Json.null) then return (st, [])
-  let args := ids.map fun arg => outcomeValue st.outcomes[arg]!
-  if args.any (fun value => !(value.getObjVal? "ok").isOk) then return (st, [blockedValue])
-  match c.producer with
-  | none =>
-    let result ← c.impl d.context args
-    return (st, match result with
-      | .ok (some value) => [value]
-      | .ok none => []
-      | .error error => [failedValue error])
-  | some producer =>
+/-- Invoke one checked cell with captured arguments and the current authority. -/
+private def GraphImpl.runSubscription (d : GraphImpl) (st : GraphState) (i now : Nat)
+    (c : FunctionImpl) (input : Subscription) (continuation : Option Json := none) :
+    IO (GraphState × List Json) := do
+  let st := { st with continuations := st.continuations.set! i none }
+  match input with
+  | .blocked source => return (st, [Json.mkObj [("blocked", toJson source)]])
+  | .ready args =>
+    let ctx := { d.context with functionName := c.name }
     try
-      let step ← producer.call (args.filterMap fun value => (value.getObjVal? "ok").toOption)
-        now continuation { d.context with functionName := c.name }
-      if let some next := step.nextCallAt then
-        unless next > now do throw (IO.userError "a producer's nextCallAt must be after now")
-      let next := step.nextCallAt.map fun nextCallAt => { value := step.state, nextCallAt : ProducerContinuation }
-      return ({ st with continuations := st.continuations.set! i next }, step.values.map okValue)
+      match c.producer with
+      | none => return (st, [okValue (← c.call args ctx)])
+      | some producer =>
+        let step ← producer.call args now continuation ctx
+        if c.observer then
+          unless step.nextCallAt.isNone do throw (IO.userError "an observer cannot schedule a wake-up")
+          let saved := some (Lun.Cell.Continuation.mk step.state)
+          return ({ st with observerStates := st.observerStates.set! i saved }, step.values.map okValue)
+        if let some next := step.nextCallAt then
+          unless next > now do throw (IO.userError "a producer's nextCallAt must be after now")
+        let next := step.nextCallAt.map fun nextCallAt =>
+          { value := step.state, nextCallAt, arguments := args : ProducerContinuation }
+        return ({ st with continuations := st.continuations.set! i next }, step.values.map okValue)
     catch error => return (st, [failedValue (toString error)])
+
+/-- A unary port maps an occurrence; multiple ports sample the latest complete
+    tuple. Observable results concatenate those subscriptions. Legacy producers
+    instead restart at each argument event. -/
+private def GraphImpl.executeNode (d : GraphImpl) (st : GraphState) (i now : Nat) (emitted : Array Bool) :
+    IO (GraphState × List Json) := do
+  let some c := d.functionAt i | return (st, [])
+  let ids := d.argsOf i
+  let value (arg : Nat) := (st.outcomes[arg]!.getObjVal? "output").toOption
+  if c.observer then
+    let args := ids.map fun arg =>
+      Json.arr (if emitted[arg]! then (value arg).toList.toArray else #[])
+    if args.all (· == Json.arr #[]) then return (st, [])
+    let state := (st.observerStates[i]!).map (·.value)
+    return ← d.runSubscription st i now c (.ready args) state
+  if ids.any (fun arg => st.outcomes[arg]! == Json.null) then return (st, [])
+  let input : Subscription := match ids.find? (fun arg => (value arg).isNone) with
+    | some arg => .blocked arg
+    | none => .ready (if c.arity == 0 then [] else ids.filterMap value)
+  if c.observable then
+    if (st.continuations[i]!).isSome || st.pending.any (·.1 == i) || st.subscriptions.any (·.1 == i) then
+      if st.subscriptions.length ≥ maxQueuedSubscriptions then
+        return (st, [failedValue "too many queued observable subscriptions"])
+      return ({ st with subscriptions := st.subscriptions ++ [(i, input)] }, [])
+    d.runSubscription st i now c input
+  else
+    d.runSubscription { st with pending := st.pending.filter (·.1 != i) } i now c input
 
 /-- Record a changed outcome immediately. Repeated changes to one node are
     retained, including a burst that returns to its original value. -/
 def GraphImpl.record (d : GraphImpl) (st : GraphState) (i now : Nat) (value : Json) : GraphState × List Json :=
-  let outcome := d.outcomeOf st.outcomes i value
+  let outcome := d.outcomeOf value
   let changed := if st.outcomes[i]! == outcome || d.kinds[i]? == some .start then []
     else [Json.mkObj (d.nodeJson i ++ ((outcome.getObj?).toOption.map (·.toList)).getD [] ++
       [("timestamp", toJson now)])]
   ({ st with outcomes := st.outcomes.set! i outcome }, changed)
 
-/-- Propagate one occurrence in topological order. A diamond sees both newly
-    computed branches before its join runs. Further producer outputs are queued
-    as separate occurrences, each of which traverses downstream nodes. -/
-def GraphImpl.propagate (d : GraphImpl) (initial : GraphState) (i now : Nat) (value : Json) :
+/-- What starts a topological turn: fresh occurrences, or every timer with
+    the same deadline. Remaining values in a burst start separate turns. -/
+private inductive Turn where
+  | occurrences (values : List (Nat × Json))
+  | deadline (time : Nat)
+
+private def GraphImpl.stepNode (d : GraphImpl) (st : GraphState) (j now : Nat)
+    (turn : Turn) (emitted : Array Bool) : IO (GraphState × List Json) := do
+  let affected := d.graph.nodes[j]!.args.any (fun arg => emitted[arg.idx]!)
+  match turn with
+  | .occurrences values =>
+    if let some value := values.lookup j then pure (st, [value])
+    else if affected then d.executeNode st j now emitted else pure (st, [])
+  | .deadline time =>
+    let (updated, values) ← if affected then d.executeNode st j now emitted else pure (st, [])
+    let some continuation := updated.continuations[j]! | return (updated, values)
+    unless continuation.nextCallAt == time do return (updated, values)
+    let some c := d.functionAt j | return (updated, values)
+    d.runSubscription updated j now c (.ready continuation.arguments) (some continuation.value)
+
+private def GraphImpl.propagate (d : GraphImpl) (initial : GraphState) (now : Nat) (turn : Turn) :
     IO (GraphState × List Json) := do
-  let (initial, first) := d.record initial i now value
   let mut st := initial
-  let mut changed := first
-  let mut emitted := (Array.replicate d.graph.size false).set! i true
-  for j in [i + 1:d.graph.size] do
-    if !(d.graph.nodes[j]!.args.any (fun arg => emitted[arg.idx]!)) then continue
-    let (updated, values) ← d.executeNode st j now
+  let mut changed := []
+  let mut emitted := Array.replicate d.graph.size false
+  for j in [0:d.graph.size] do
+    let (updated, values) ← d.stepNode st j now turn emitted
     st := updated
     let value :: rest := values | continue
     let (updated, changes) := d.record st j now value
@@ -2060,19 +2159,22 @@ def GraphImpl.propagate (d : GraphImpl) (initial : GraphState) (i now : Nat) (va
     emitted := emitted.set! j true
   return (st, changed)
 
-/-- The earliest scheduled producer, ties broken by topological node order. -/
-def GraphState.nextProducer (st : GraphState) : Option (Nat × Nat) :=
-  (List.range st.continuations.size).foldl (fun best i =>
-    match st.continuations[i]!, best with
-    | some next, some (_, time) => if next.nextCallAt < time then some (i, next.nextCallAt) else best
-    | some next, none => some (i, next.nextCallAt)
-    | none, _ => best) none
+/-- The earliest deadline across all suspended producers. -/
+private def GraphState.nextDeadline (st : GraphState) : Option Nat :=
+  st.continuations.foldl (init := none) fun best continuation =>
+    match continuation with
+    | none => best
+    | some next => some (min next.nextCallAt (best.getD next.nextCallAt))
+
+/-- Find the oldest runnable subscription, leaving occupied placements queued. -/
+private def GraphState.nextSubscription (st : GraphState) : Option (Nat × Subscription) :=
+  st.subscriptions.find? fun (i, _) => (st.continuations[i]!).isNone
 
 /-- A pending burst needs an immediate call; otherwise wake at the earliest
     continuation, or wait for external input when no timed work remains. -/
 def GraphState.nextCallAt (st : GraphState) : Option Nat :=
-  if !st.pending.isEmpty then some st.now
-  else st.nextProducer.map fun (_, time) => max st.now time
+  if !st.pending.isEmpty || st.nextSubscription.isSome then some st.now
+  else st.nextDeadline.map (max st.now)
 
 /-- Bound latency by processing at most this many queued occurrences/wake-ups
     per call. Remaining work travels in the returned state, not in a worker. -/
@@ -2211,25 +2313,33 @@ private def runAdmittedGraph (d : GraphImpl) (req : Json) (traceLog : Option (IO
   let d := d.withContext ctx
   let mut st := { initial with now }
   let mut changed := []
-  for (i, value) in (if previous.isNone then d.starts else []) ++ occurrences do
-    if previous.isSome && st.outcomes[i]! == d.outcomeOf st.outcomes i value then continue
-    let (updated, changes) ← d.propagate st i now value
+  let fresh := (if previous.isNone then d.starts else []) ++
+    occurrences.filter (fun (i, value) => previous.isNone || st.outcomes[i]! != d.outcomeOf value)
+  let groups := if d.functions.any (·.observer) then [fresh] else fresh.map (· :: [])
+  for group in groups do
+    let (updated, changes) ← d.propagate st now (.occurrences group)
     st := updated
     changed := changed ++ changes
   for _ in [0:graphStepBudget] do
     if let (i, value) :: rest := st.pending then
-      let (updated, changes) ← d.propagate { st with pending := rest } i now (okValue value)
+      let (updated, changes) ← d.propagate { st with pending := rest } now (.occurrences [(i, okValue value)])
       st := updated
       changed := changed ++ changes
-    else
-      let some (i, time) := st.nextProducer | break
-      if time > now then break
-      let (updated, values) ← d.executeNode st i now true
+    else if let some (i, input) := st.nextSubscription then
+      let some c := d.functionAt i | break
+      st := { st with subscriptions := st.subscriptions.eraseP (·.1 == i) }
+      let (updated, values) ← d.runSubscription st i now c input
       st := updated
       let value :: rest := values | continue
       st := { st with pending := st.pending ++ (rest.filterMap fun value =>
         (value.getObjVal? "ok").toOption.map (i, ·)) }
-      let (updated, changes) ← d.propagate st i now value
+      let (updated, changes) ← d.propagate st now (.occurrences [(i, value)])
+      st := updated
+      changed := changed ++ changes
+    else
+      let some time := st.nextDeadline | break
+      if time > now then break
+      let (updated, changes) ← d.propagate st now (.deadline time)
       st := updated
       changed := changed ++ changes
   return .ok (Json.mkObj [("state", toJson st), ("nodes", d.nodesJson st d.shown),

@@ -29,7 +29,7 @@ fetches the project, checks every signature and every graph, compiles it, and
 serves it over HTTP or stdin/stdout. Graph execution is **stateless**: a call
 accepts inputs and optional previous state, and returns changed intermediate/sink
 values, updated JSON state, and `nextCallAt`. The caller persists that state in
-its database and schedules further calls. Compiled code stays loaded in warm workers. This checkout uses Linen 5.4.0.
+its database and schedules further calls. Compiled code stays loaded in warm workers. This checkout uses Linen 5.5.0.
 
 **New to Lun? Read the [illustrated user guide](docs/user-guide.md)** for the
 build/run mental model, SVG figures, and a runnable cookbook of CLI, HTTP,
@@ -40,7 +40,7 @@ format, admission and owned workers. Lun attests checked compiler outputs, pins
 every computation placement and verifies all cells before graph effects.
 Configure the compiler signing key/home and public keyring before building
 graphs; see [native cells](docs/native-cells.md). Existing graph artifacts and
-state require rebuilding for `stateless-cells-v6`.
+state require rebuilding for `stateless-cells-v7`.
 
 See the [Lode-to-cells guide](docs/lode-local-dag.md) for the authoring and
 execution workflow.
@@ -127,6 +127,9 @@ compute and graph-vault effects use lun's private service identity.
   returns a serializable continuation and future timestamp. Delayed results
   propagate through intermediate and sink nodes. The caller's scheduler drives
   wake-ups; Lun never sleeps to wait for a producer.
+- **[Observable composition](docs/user-guide.md#observable-cells-and-simultaneous-inputs)** —
+  typed stream results flatten in subscription order; a stateful observer can
+  consume fresh values from several ports on the same deadline.
 - **Errors stay local** — a failure is its node's outcome; its dependents are
   skipped, and the rest of the graph carries on.
 - **Diagnostics where they belong** — every build message is attributed to
@@ -549,7 +552,7 @@ docker run --rm -p 8080:8080 -v lun:/var/lib/lun \
 ```
 
 The image carries the Lean toolchain and a package cache of linen
-(`LINEN_REF` uses the pinned Linen 5.4.0 release commit) pre-built for what functions need, so a build
+(`LINEN_REF` uses the pinned Linen 5.5.0 release commit) pre-built for what functions need, so a build
 compiles only the project and its functions. To build it locally:
 `docker build -t lun .` (or `podman build`).
 

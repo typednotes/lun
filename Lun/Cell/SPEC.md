@@ -50,3 +50,11 @@
   package locations in a lock to `<manifest-sha256>.cell` files in the configured
   store. Admission verifies the same pins and signatures. The typed Lean runner
   binds codecs to an admitted worker and exposes its result at the actual input.
+
+- **S8. Observable DAGs.** Declared `observable:true` functions return
+  `Control.Observable B`, optionally inside `Eff`. Lun routes each emitted `B`
+  through the checked ports and retains ordered subscriptions and waits in
+  graph state. Observer functions receive only fresh successful occurrences
+  for the current turn, including the first emissions of tied timer wake-ups,
+  and persist typed state even if they emit nothing. No wait holds a worker
+  open between calls.

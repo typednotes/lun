@@ -30,6 +30,11 @@ pass() { echo "ok - $*"; }
 repo="$work/repo"
 mkdir -p "$repo/lean"
 (cd "$here/fixture" && tar --exclude .lake -cf - .) | (cd "$repo/lean" && tar -xf -)
+observable_fixture="$root/Examples/guide/observables.json"
+if [[ -f "$linen/Linen/Control/Observable.lean" ]]; then
+  cp "$root/Examples/guide/project/ObservableDemo.lean" "$repo/lean/ObservableDemo.lean"
+  printf '\n[[lean_lib]]\nname = "ObservableDemo"\n' >> "$repo/lean/lakefile.toml"
+fi
 sed -i.bak "s|path = \"../../../linen\"|path = \"$linen\"|" "$repo/lean/lakefile.toml"
 rm "$repo/lean/lakefile.toml.bak"
 (cd "$repo/lean" && lake update >/dev/null 2>&1)   # a manifest pointing at $linen
@@ -133,6 +138,13 @@ graphs='[
   {"name":"eachNow","program":"do\n let s ← seed\n let xs ← input \"xs\" (List Nat)\n let v ← eachNow xs\n add v s","inputTypes":{"xs":"List Nat"}},
   {"name":"wholeList","program":"do\n let xs ← input \"xs\" (List Nat)\n wholeList xs","inputTypes":{"xs":"List Nat"}}
 ]'
+has_observables=false
+if [[ -f "$repo/lean/ObservableDemo.lean" ]]; then
+  has_observables=true
+  functions="$(jq -c --argjson base "$functions" '$base + .functions' "$observable_fixture")"
+  graphs="$(jq -c --argjson base "$graphs" '$base + .graphs' "$observable_fixture")"
+fi
+function_count="$(jq 'length' <<<"$functions")"
 
 # ── Refusals before any build ───────────────────────────────────────────────
 r="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/v0/builds" -d '{}')"
@@ -146,7 +158,7 @@ r="$(api POST /v0/builds "$(request "$commit" main "$functions" "$graphs")")"
 expect "submitting a build" 202 '.state == "queued"' "$r"
 id="$(jq -r .id <<<"${r#* }")"
 r="$(wait_build "$id")"
-expect "the build is ready" 200 '.state == "ready" and (.functions | length) == 15 and (.graphs[0].sinks == [6])' "$r"
+expect "the build is ready" 200 ".state == \"ready\" and (.functions | length) == $function_count and (.graphs[0].sinks == [6])" "$r"
 expect "resubmitting returns the ready build" 200 ".id == \"$id\" and .state == \"ready\"" \
   "$(api POST /v0/builds "$(request "$commit" main "$functions" "$graphs")")"
 (cd "$work/lun/builds/$id/driver" && lake env lean "$here/RuntimeChecks.lean")
@@ -171,7 +183,7 @@ expect "the graph, a missing input waits while its independent source runs" 200 
 
 # ── Stateless state round-trips, bursts, scheduling and authority ─────────────
 . "$here/native-cells.sh"
-(cd "$root" && lake env lean --run "$here/GraphSteps.lean" "$base" "$id" "$work/state.json")
+(cd "$root" && lake env lean --run "$here/GraphSteps.lean" "$base" "$id" "$work/state.json" "$has_observables")
 
 # The caller's organization bounds reach the actual effect interpreter.
 expect "a denied effect is refused by the function interpreter" 200 '.error | test("permission denied: Trace")' \

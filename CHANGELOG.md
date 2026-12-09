@@ -7,8 +7,17 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-09
+
+### Added
+
+- Compose typed Observable cells with ordered flatMap; deliver simultaneous
+  clock ticks to stateful observers as fresh input occurrences.
+
 ### Changed
 
+- Pin the runner, guide and pricing examples, image cache, and integration
+  tests to Linen 5.5.0.
 - Require Lean or shell for repository scripts. Consolidate integration coverage
   around Git builds, local transports, producer steps and portable cells. Keep the
   pricing example and the Lean/JSON user-guide cookbook.
@@ -16,7 +25,7 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
   guide links to Lode's authoring instructions.
 - Link the temporary-file adapter into generated drivers and remove the interpreter
   dependency. Rebuild ready artifacts and start fresh graph state for
-  `stateless-cells-v6`.
+  `stateless-cells-v7`.
 
 ## [0.5.1] — 2026-12-08
 

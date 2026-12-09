@@ -51,6 +51,14 @@ def input : Input := { spec, projectDir := "/work/src", packageName := "proj", t
 #guard has (functionSource ["P", "Q.R"] spec.functions[0]!) "\nopen «P» «Q».«R»\n"
 #guard has (functionSource [] { spec.functions[0]! with producer := true, outputType := some "Nat" }) "lun_producer \"math.double\""
 #guard has (functionSource [] { spec.functions[0]! with producer := true, outputType := some "Nat" }) "lun_producer_output \"math.double\""
+#guard has (functionSource [] { spec.functions[0]! with observable := true }) "lun_producer observable \"math.double\""
+#guard has (functionSource [] { spec.functions[0]! with observer := true }) "lun_producer observer \"math.double\""
+
+-- Only builds using the stream API require the new Linen module.
+#guard (files input).lookup "LunDriver/Runtime.lean" == some runtimeSource
+#guard let streaming := { spec with functions := [{ spec.functions[0]! with observable := true }] }
+  ((files { input with spec := streaming }).lookup "LunDriver/Runtime.lean").any
+    (·.startsWith "import Linen.Control.Observable\n")
 
 #guard graphSource [] spec.graphs[0]! ==
   "import LunDriver.Functions\nopen Control.Reactive LunDriver.Dsl LunDriver.Functions\n" ++

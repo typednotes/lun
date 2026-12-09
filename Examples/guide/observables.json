@@ -1,0 +1,13 @@
+{
+  "functions": [
+    {"name":"counter","module":"ObservableDemo","function":"ObservableDemo.counter","signature":"Nat → Option Nat → Eff [] (List Nat × Nat × Option Nat)","producer":true,"outputType":"Nat"},
+    {"name":"samples","module":"ObservableDemo","function":"ObservableDemo.samples","signature":"Nat → Option Nat → Eff [] (List Nat × Nat × Option Nat)","producer":true,"outputType":"Nat"},
+    {"name":"collect","module":"ObservableDemo","function":"ObservableDemo.collect","signature":"Control.Observable.Occurrence Nat → Control.Observable.Occurrence Nat → Nat → Option (List Nat) → Eff [] (List (List Nat) × List Nat × Option Nat)","observer":true,"outputType":"List Nat"},
+    {"name":"elements","module":"ObservableDemo","function":"ObservableDemo.elements","signature":"List Nat → Control.Observable Nat","observable":true,"outputType":"Nat"},
+    {"name":"pairAfterDelay","module":"ObservableDemo","function":"ObservableDemo.pairAfterDelay","signature":"Nat → Eff [Trace.Trace] (Control.Observable Nat)","observable":true,"outputType":"Nat"}
+  ],
+  "graphs": [
+    {"name":"sampleWindows","program":"do\n  let tick ← counter\n  let value ← samples\n  collect tick value","dependencies":{"collect":["counter","samples"]}},
+    {"name":"observableBind","program":"do\n  let values ← input \"values\" (List Nat)\n  let value ← elements values\n  pairAfterDelay value","inputTypes":{"values":"List Nat"}}
+  ]
+}
