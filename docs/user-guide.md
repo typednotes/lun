@@ -913,6 +913,64 @@ per call. Larger bursts retain their remaining work in `state` and return
 `nextCallAt` equal to `state.now`, requesting another immediate call. No
 emissions are discarded or hidden in a worker.
 
+### Observable cells and simultaneous inputs
+
+`Control.Observable B` describes a cold, finite sequence of emissions and waits.
+Declare `observable:true` for a function returning it directly or in
+`Eff effects (Control.Observable B)`. Lun infers the behavior from the cell and
+its typed wiring: unary single-result cells map; multi-input cells apply to the
+latest complete tuple; observable cells flatten one inner stream per upstream
+occurrence, like [RxJS `concatMap`](https://rxjs.dev/api/operators/concatMap).
+Each inner stream finishes before the next begins. The optional pinned
+`outputType` refers to the emitted element `B`. A regular `List B` result
+remains a single list value.
+
+The [`sampleWindows` graph](../Examples/guide/observables.json) wires a
+ten-second counter and a one-second seeded pseudo-random source into a
+[stateful collector](../Examples/guide/project/ObservableDemo.lean):
+
+```lean
+do
+  let tick ← counter
+  let value ← samples
+  collect tick value
+```
+
+`observer:true` gives `collect` one `Control.Observable.Occurrence Nat` per
+input. Its `.value` is `none` for a quiet port. The remaining arguments and
+result use the typed producer step shape; an observer returns `none` for
+`nextCallAt` and Lun saves its state until new inputs arrive. At seconds 1–9,
+the collector receives samples only. At second 10 it receives both ports
+in one turn, includes the tenth sample, emits `[1, sample₁, …, sample₁₀]`,
+and clears the buffer. The next batch starts with counter `2`. A late periodic
+call skips missed samples and keeps the original clock phase.
+
+To run it locally, use the [CLI setup above](#5-build-and-call-through-the-cli)
+with the guide project pointing at a Linen checkout that has
+`Linen.Control.Observable` (set its Lake `linen` requirement to the absolute
+checkout path and run `lake update`). Use the resulting `$PROJECT` and `$LUN_BIN`:
+
+```bash
+jq --arg project "$PROJECT" '.source = {directory:$project}' Examples/guide/observables.json |
+  jq -c '{method:"POST",path:"/v0/builds",body:.}' | "$LUN_BIN" cli > "$WORK/observables-build.json"
+OBS_BUILD="$(jq -er '.body | select(.state == "ready") | .id' "$WORK/observables-build.json")"
+path="/v0/builds/$OBS_BUILD/graphs/sampleWindows"
+rpc POST "$path" '{"now":1000}' > "$WORK/window.json"
+for _ in $(seq 10); do
+  body="$(jq -c '.body | {state, now:.nextCallAt}' "$WORK/window.json")"
+  rpc POST "$path" "$body" > "$WORK/window.json"
+done
+jq '.body.changed[] | select(.function == "collect") | .output' "$WORK/window.json"
+```
+
+The loop advances a virtual clock for reproducibility. The first window is
+`[1,465,110,53,978,618,592,487,622,228,466]`. In a live graph the
+caller persists `state` and waits for `nextCallAt`; Lun runs the same
+topological scheduler on each wake-up. Linen also exposes
+`Control.Observable.timeline` for finite runs in memory. Its green threads
+suspend live Lean tasks; Lun keeps serializable continuations so a restart can
+resume the same graph.
+
 ### Sequential producers: yield inside branches and loops
 
 The low-level step above is useful for explicit typed state and effects.

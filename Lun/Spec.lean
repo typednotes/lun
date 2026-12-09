@@ -79,6 +79,11 @@ structure FunctionSpec where
   /-- A resumable producer: arguments followed by `Nat → Option S → Eff effs
       (List B × S × Option Nat)`. Its graph output is `B`. -/
   producer : Bool := false
+  /-- A finite `Control.Observable B`, optionally constructed in `Eff`.
+      Graph applications concatenate its subscriptions in input order. -/
+  observable : Bool := false
+  /-- A stateful observer over the fresh occurrences of its input ports. -/
+  observer : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 /-- A graph: a `Reactive` program over the functions. -/
@@ -187,7 +192,17 @@ private def parseFunction (j : Json) (i : Nat) : Except String FunctionSpec := d
     | none => pure false
     | some (.bool value) => pure value
     | some _ => throw s!"{ctx}.producer: must be a boolean"
-  return { name, module, function, signature, outputType, producer }
+  let observable ← match optional j "observable" with
+    | none => pure false
+    | some (.bool value) => pure value
+    | some _ => throw s!"{ctx}.observable: must be a boolean"
+  let observer ← match optional j "observer" with
+    | none => pure false
+    | some (.bool value) => pure value
+    | some _ => throw s!"{ctx}.observer: must be a boolean"
+  check (([producer, observable, observer].filter id).length ≤ 1)
+    s!"{ctx}: choose at most one of producer, observable or observer"
+  return { name, module, function, signature, outputType, producer, observable, observer }
 
 private def parseGraph (j : Json) (i : Nat) : Except String GraphSpec := do
   let ctx := s!"graphs[{i}]"
@@ -256,7 +271,9 @@ def BuildSpec.canonical (s : BuildSpec) : Json :=
     , ("functions", Json.arr (s.functions.map fun c => Json.mkObj <|
         [ ("name", Json.str c.name), ("module", Json.str c.module), ("function", Json.str c.function)
          , ("signature", Json.str c.signature) ] ++ (c.outputType.map fun t => [("outputType", Json.str t)]).getD [] ++
-         (if c.producer then [("producer", Json.bool true)] else [])).toArray)
+          (if c.producer then [("producer", Json.bool true)] else []) ++
+          (if c.observable then [("observable", Json.bool true)] else []) ++
+          (if c.observer then [("observer", Json.bool true)] else [])).toArray)
     , ("graphs", Json.arr (s.graphs.map fun d => Json.mkObj
           [("name", d.name), ("program", d.program), ("dependencies", Json.mkObj (d.dependencies.map fun (n, args) => (n, Lean.toJson args))),
            ("inputTypes", Json.mkObj (d.inputTypes.map fun (n, t) => (n, Json.str t)))]).toArray) ]

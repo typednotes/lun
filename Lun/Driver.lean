@@ -30,6 +30,9 @@ namespace Lun.Driver
 /-- The runtime every driver shares, embedded in lun at compile time. -/
 def runtimeSource : String := include_str "../template/LunDriver/Runtime.lean"
 
+/-- The additional trusted runtime declarations for Observable projects. -/
+private def observableSource : String := include_str "../template/LunDriver/Observable.lean"
+
 /-- Native filesystem adapter linked into every generated driver. -/
 def temporarySource : String := include_str "../template/LunDriver/temporary.c"
 
@@ -37,7 +40,7 @@ def temporarySource : String := include_str "../template/LunDriver/temporary.c"
 def cellSource : String := include_str "Cell.lean"
 
 /-- Cached drivers from before bounded execution must never receive calls. -/
-def runtimeContract : String := "stateless-cells-v6"
+def runtimeContract : String := "stateless-cells-v7"
 
 /-- What a driver is generated from. -/
 structure Input where
@@ -98,10 +101,13 @@ private def opensLine (opens : List String) : String :=
 
 /-- The module for function `c`. -/
 def functionSource (opens : List String) (c : FunctionSpec) : String :=
+  let streaming := c.producer || c.observable || c.observer
+  let command := if c.observable then "lun_producer observable"
+    else if c.observer then "lun_producer observer" else if c.producer then "lun_producer" else "lun_function"
   s!"import LunDriver.Runtime\nimport {ident c.module}\n" ++
   "open Control.Monad.Effect\n" ++ opensLine opens ++
-   s!"{if c.producer then "lun_producer" else "lun_function"} {strLit c.name} := {ident c.function} : {rawString c.signature}\n" ++
-   (c.outputType.map fun t => s!"{if c.producer then "lun_producer_output" else "lun_output"} {strLit c.name} : {rawString t}\n").getD ""
+   s!"{command} {strLit c.name} := {ident c.function} : {rawString c.signature}\n" ++
+   (c.outputType.map fun t => s!"{if streaming then "lun_producer_output" else "lun_output"} {strLit c.name} : {rawString t}\n").getD ""
 
 /-- The line of a graph module on which its program starts (1-based), and the
     column its first line starts at. -/
@@ -171,9 +177,12 @@ def lakefileSource (d : Input) : String :=
 /-- Every file of the driver: `(path relative to the driver, contents)`. -/
 def files (d : Input) : List (String × String) :=
   let spec := d.spec
+  let runtime := if spec.functions.any (fun c => c.observable || c.observer) then
+    "import Linen.Control.Observable\n" ++ runtimeSource ++ "\n" ++ observableSource
+    else runtimeSource
   [ ("lakefile.lean", lakefileSource d)
   , ("lean-toolchain", d.toolchain)
-  , ("LunDriver/Runtime.lean", runtimeSource)
+  , ("LunDriver/Runtime.lean", runtime)
   , ("LunDriver/temporary.c", temporarySource)
   , ("Lun/Cell.lean", cellSource)
   , ("LunDriver/Functions.lean", functionsSource spec)

@@ -78,7 +78,7 @@ private def schedules (url : String) (file : System.FilePath) : IO Unit := do
     "an early call does not evaluate the producer"
   let due ← call url "timed" (saved := state early) (time := 121000)
   check (emitted due "delayed" == #[12] && output due == toJson "#12" && wake due == .null)
-    "the caller can resume persisted JSON at the requested time"
+    s!"the caller can resume persisted JSON at the requested time: {due.compress}"
   check (emitted (← call url "timed" (saved := saved) (time := 500000)) "delayed" == #[12])
     "a late invocation still emits the due value"
 
@@ -161,12 +161,50 @@ private def burstsAndScripts (url : String) : IO Unit := do
     (((field repeats "log").getStr?.toOption.getD "").splitOn "adding 2 and 10").length == 4)
     "each element propagates, while equal outputs are reported once"
 
+private def observableCells (url : String) : IO Unit := do
+  let empty ← call url "observableBind" (json% {"values": []})
+  check (wake empty == .null && output empty == .null) "an empty Observable emits nothing"
+  let first ← call url "observableBind" (json% {"values": [4, 4, 9]})
+  check (emitted first "pairAfterDelay" == #[4] && wake first == 1050)
+    "bind starts only the first subscription while it waits"
+  let second ← call url "observableBind" (saved := state first) (time := wake first)
+  let third ← call url "observableBind" (saved := state second) (time := wake second)
+  let last ← call url "observableBind" (saved := state third) (time := wake third)
+  check (emitted second "pairAfterDelay" == #[104, 4] &&
+    emitted third "pairAfterDelay" == #[104, 9] &&
+    emitted last "pairAfterDelay" == #[109] && wake last == .null)
+    "every subscription, including a duplicate, finishes in FIFO order"
+  check (mentions (field second "log") "subscribe 4" &&
+    (((field second "log").getStr?.toOption.getD "").splitOn "subscribe 4").length == 2)
+    "resumption does not rerun the effects of constructing the observable"
+  let denied ← call url "observableBind" (json% {"values": [5]})
+    (permissions := json% {"effects": [], "domains": []})
+  check (mentions (field ((nodes denied).back?.getD .null) "error") "permission denied: Trace")
+    "observable construction runs under the same effect ceiling"
+  let initial ← call url "sampleWindows"
+  check (wake initial == 2000 && output initial == .null) "periodic cells start with no emissions"
+  let mut reply := initial
+  let mut samples := #[]
+  for tick in [1:21] do
+    reply ← call url "sampleWindows" (saved := state reply) (time := wake reply)
+    let sample := field ((nodes reply).find? (fun n => field n "function" == "samples") |>.getD .null) "output"
+    samples := samples.push sample
+    let batches := emitted reply "collect"
+    if tick % 10 == 0 then
+      check (samples.size == 10 && batches == #[.arr (#[toJson (tick / 10)] ++ samples)])
+        "a tied counter includes the simultaneous sample and flushes the buffer"
+      samples := #[]
+    else
+      check batches.isEmpty "a sample-only turn accumulates without emitting"
+  IO.println "ok - compiled observable bind, tied clock turns and persisted sample windows"
+
 /-- Check graph execution against a running Lun fixture with explicit call times. -/
 def main : List String → IO Unit
-  | [base, build, stateFile] => do
+  | [base, build, stateFile, observableFixture] => do
     let url := s!"{base}/v0/builds/{build}/graphs"
     inputsAndErrors url
     schedules url ⟨stateFile⟩
     burstsAndScripts url
+    if observableFixture == "true" then observableCells url
     IO.println "ok - compiled graph steps, persisted JSON, scheduling, bursts and fresh authority"
-  | _ => throw (IO.userError "usage: GraphSteps.lean BASE BUILD STATE_FILE")
+  | _ => throw (IO.userError "usage: GraphSteps.lean BASE BUILD STATE_FILE OBSERVABLE_FIXTURE")

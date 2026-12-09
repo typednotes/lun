@@ -37,6 +37,13 @@ def mentions (j : Json) (s : String) : Bool := ((err j).splitOn s).length > 1
 #guard match BuildSpec.parse (request (functions := [(function).setObjVal! "producer" (Json.bool true)])) with
   | .ok spec => (spec.canonical.getObjVal? "functions" >>= (·.getArr?) >>= fun values => values[0]!.getObjValAs? Bool "producer") == .ok true
   | _ => false
+#guard ["observable", "observer"].all fun mode =>
+  let build := BuildSpec.parse (request (functions := [function |>.setObjVal! mode (.bool true)]))
+  (build.map fun spec => spec.canonical.getObjVal? "functions" >>= (·.getArr?) >>= fun values =>
+    values[0]!.getObjValAs? Bool mode) == .ok (.ok true)
+#guard mentions (request (functions := [(function).setObjVal! "observer" "yes"])) "observer"
+#guard mentions (request (functions := [
+  function |>.setObjVal! "observable" (.bool true) |>.setObjVal! "observer" (.bool true)])) "choose at most one"
 #guard ((BuildSpec.parse (request (graphs := [Json.mkObj [("name", "main"), ("program", "do\n  pure ()")]]))).toOption.map
   (·.graphs.length)) == some 1
 #guard (BuildSpec.parse (request (extra := [("open", Json.arr #["P"])]))).toOption.map (·.opens) == some ["P"]

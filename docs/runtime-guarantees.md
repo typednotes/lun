@@ -18,9 +18,9 @@ requirements, and the numbered [cell contract](../Lun/Cell/SPEC.md).
 `POST /v0/builds/{id}/graphs/{name}` takes optional previous `state`, input
 changes, and an optional Unix-millisecond `now`. It returns JSON `state`, final
 `nodes`, all ordered `changed` outcomes with timestamps, and `nextCallAt`.
-The caller persists state in its database and schedules due calls. Lun has no
-session records, session routes, per-execution locks, or scheduler. The caller
-serializes each execution and owns effect retries/idempotency and publication.
+Lun schedules computational turns within each call and returns the next
+deadline. The caller persists state, wakes Lun at the deadline, serializes
+each execution, and owns effect retries/idempotency and publication.
 
 A declared `producer:true` function has graph arguments followed by
 `Nat → Option S → Eff effs (List B × S × Option Nat)`. Its emitted output
@@ -30,13 +30,22 @@ under the same rules as ordinary functions. State restoration checks the build,
 graph name, runtime contract, exact labelled layout/signatures, continuation and
 pending-emission decoders, and configured source decoders before effects execute.
 
-Each argument event restarts a producer and cancels its earlier queued values
-and wake-up. A due call resumes its typed continuation using the current request's
-authority. A producer must return a next-call time strictly after `now` or finish.
-Queued bursts are bounded to 256 occurrences/wake-ups after supplied inputs per
-call; remaining work is returned in state with an immediate next-call timestamp.
-Every emission traverses a topological pass, so joins see updated upstream
-branches. Changed values are retained individually, including intermediate nodes.
+Each argument event restarts an explicit `producer:true` cell and cancels its
+earlier queued values and wake-up. An `observable:true` cell instead flattens
+ordered subscriptions: it finishes the current stream and its queued emissions
+before starting the next captured argument tuple. Lun rejects excess
+subscriptions with a node error when the graph already has 4,096 queued.
+
+The scheduler resumes the earliest due deadline as one topological turn.
+If multiple cells have that deadline, their first emissions reach an
+`observer:true` cell in the same turn. Only fresh successful occurrences feed
+an observer, and its typed state persists even when it emits nothing.
+Graphs with observers also apply each request's input changes together.
+Remaining burst values each start a separate turn. A call processes at most
+256 queued occurrences, subscriptions and deadline turns after supplied inputs;
+ready work requests an immediate follow-up. The worker receives the request's
+actual `now` and fresh authority. A producer deadline must be strictly after
+`now`; an observer is driven entirely by its inputs.
 
 For pure shared executions, the authenticated app supplies Trace/Error-only
 policy and no connector grants on every call. There is no stored `safeShare`
@@ -97,7 +106,7 @@ are service configuration injected into private driver stdin by `Builder.call`;
 the caller cannot replace them. Driver/build processes have service credentials
 removed from their environment. `_runtime` is never persisted or returned.
 
-Ready artifacts must attest `runtimeContract: "stateless-cells-v6"`. The server
+Ready artifacts must attest `runtimeContract: "stateless-cells-v7"`. The server
 consumes a `BoundedRuntime` witness before invoking a driver. Older cached
 executables are refused with 409 and resubmission rebuilds them, so deploying
 the new server cannot silently retain a legacy unbounded effect interpreter.

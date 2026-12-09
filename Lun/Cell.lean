@@ -20,6 +20,8 @@ structure Contract where
   signature : String
   arity : Nat
   producer : Bool
+  observable : Bool := false
+  observer : Bool := false
   deriving DecidableEq, Repr, ToJson, FromJson
 
 /-- Bind the formal contract and its codecs to the exact pinned source.

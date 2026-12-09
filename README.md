@@ -40,7 +40,7 @@ format, admission and owned workers. Lun attests checked compiler outputs, pins
 every computation placement and verifies all cells before graph effects.
 Configure the compiler signing key/home and public keyring before building
 graphs; see [native cells](docs/native-cells.md). Existing graph artifacts and
-state require rebuilding for `stateless-cells-v6`.
+state require rebuilding for `stateless-cells-v7`.
 
 See the [Lode-to-cells guide](docs/lode-local-dag.md) for the authoring and
 execution workflow.
@@ -127,6 +127,9 @@ compute and graph-vault effects use lun's private service identity.
   returns a serializable continuation and future timestamp. Delayed results
   propagate through intermediate and sink nodes. The caller's scheduler drives
   wake-ups; Lun never sleeps to wait for a producer.
+- **[Observable composition](docs/user-guide.md#observable-cells-and-simultaneous-inputs)** —
+  typed stream results flatten in subscription order; a stateful observer can
+  consume fresh values from several ports on the same deadline.
 - **Errors stay local** — a failure is its node's outcome; its dependents are
   skipped, and the rest of the graph carries on.
 - **Diagnostics where they belong** — every build message is attributed to

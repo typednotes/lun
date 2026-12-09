@@ -7,6 +7,11 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 
 ## [Unreleased]
 
+### Added
+
+- Compose typed Observable cells with ordered flatMap; deliver simultaneous
+  clock ticks to stateful observers as fresh input occurrences.
+
 ### Changed
 
 - Require Lean or shell for repository scripts. Consolidate integration coverage
@@ -16,7 +21,7 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
   guide links to Lode's authoring instructions.
 - Link the temporary-file adapter into generated drivers and remove the interpreter
   dependency. Rebuild ready artifacts and start fresh graph state for
-  `stateless-cells-v6`.
+  `stateless-cells-v7`.
 
 ## [0.5.1] — 2026-12-08
 

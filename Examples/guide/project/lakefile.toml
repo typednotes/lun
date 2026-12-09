@@ -11,3 +11,6 @@ name = "Tutorial"
 
 [[lean_lib]]
 name = "Producers"
+
+[[lean_lib]]
+name = "ObservableDemo"

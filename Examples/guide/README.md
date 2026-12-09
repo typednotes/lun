@@ -9,6 +9,10 @@ This folder holds the Lean project and JSON requests for the guide's shell recip
   [`project/Producers.lean`](project/Producers.lean) covers whole lists,
   individual elements, branches, nested loops, reusable fragments and waits.
   [`producers.json`](producers.json) supplies their build declarations.
+- [Compose observable cells](../../docs/user-guide.md#observable-cells-and-simultaneous-inputs):
+  [`project/ObservableDemo.lean`](project/ObservableDemo.lean) and
+  [`observables.json`](observables.json) give both a timed sample window and
+  a flatMap with delayed inner observables.
 
 The recipes use `jq`, `curl`, Lean/Lake, and [compiler signing
 configuration](../../docs/native-cells.md#operator-configuration) for graphs.

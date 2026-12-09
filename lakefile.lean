@@ -25,6 +25,10 @@ input_file driverRuntime where
   path := "template/LunDriver/Runtime.lean"
   text := true
 
+input_file driverObservable where
+  path := "template/LunDriver/Observable.lean"
+  text := true
+
 input_file driverTemporary where
   path := "template/LunDriver/temporary.c"
   text := true
@@ -35,7 +39,7 @@ input_file driverCell where
 
 @[default_target]
 lean_lib Lun where
-  needs := #[driverRuntime, driverTemporary, driverCell]
+  needs := #[driverRuntime, driverObservable, driverTemporary, driverCell]
 
 -- Named `LunTest` (module tree `LunTest.*`), the `{Package}Test` convention
 -- of mathlib, batteries and aesop, and the package's `testDriver` (`lake test`).
