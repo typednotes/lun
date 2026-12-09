@@ -15,7 +15,7 @@ require linen from git "https://github.com/typednotes/linen" @ "27c84c20b99f7b87
 require liaison from git "https://github.com/typednotes/liaison" @ "v0.6.0"
 
 package lun where
-  version := v!"0.5.1"
+  version := v!"0.6.0"
   testDriver := "LunTest"
 
 -- The driver runtime, embedded in `Lun.Driver` with `include_str`. Lake does

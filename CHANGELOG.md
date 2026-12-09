@@ -7,6 +7,8 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-09
+
 ### Added
 
 - Compose typed Observable cells with ordered flatMap; deliver simultaneous
