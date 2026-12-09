@@ -16,6 +16,8 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 
 ### Changed
 
+- Pin the runner, guide and pricing examples, image cache, and integration
+  tests to Linen 5.5.0.
 - Require Lean or shell for repository scripts. Consolidate integration coverage
   around Git builds, local transports, producer steps and portable cells. Keep the
   pricing example and the Lean/JSON user-guide cookbook.

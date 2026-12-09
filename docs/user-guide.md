@@ -945,10 +945,9 @@ in one turn, includes the tenth sample, emits `[1, sample₁, …, sample₁₀]
 and clears the buffer. The next batch starts with counter `2`. A late periodic
 call skips missed samples and keeps the original clock phase.
 
-To run it locally, use the [CLI setup above](#5-build-and-call-through-the-cli)
-with the guide project pointing at a Linen checkout that has
-`Linen.Control.Observable` (set its Lake `linen` requirement to the absolute
-checkout path and run `lake update`). Use the resulting `$PROJECT` and `$LUN_BIN`:
+To run it locally, use the [CLI setup above](#5-build-and-call-through-the-cli),
+which uses the project's pinned Linen 5.5.0 checkout. Use the resulting
+`$PROJECT` and `$LUN_BIN`:
 
 ```bash
 jq --arg project "$PROJECT" '.source = {directory:$project}' Examples/guide/observables.json |

@@ -29,7 +29,7 @@ fetches the project, checks every signature and every graph, compiles it, and
 serves it over HTTP or stdin/stdout. Graph execution is **stateless**: a call
 accepts inputs and optional previous state, and returns changed intermediate/sink
 values, updated JSON state, and `nextCallAt`. The caller persists that state in
-its database and schedules further calls. Compiled code stays loaded in warm workers. This checkout uses Linen 5.4.0.
+its database and schedules further calls. Compiled code stays loaded in warm workers. This checkout uses Linen 5.5.0.
 
 **New to Lun? Read the [illustrated user guide](docs/user-guide.md)** for the
 build/run mental model, SVG figures, and a runnable cookbook of CLI, HTTP,
@@ -552,7 +552,7 @@ docker run --rm -p 8080:8080 -v lun:/var/lib/lun \
 ```
 
 The image carries the Lean toolchain and a package cache of linen
-(`LINEN_REF` uses the pinned Linen 5.4.0 release commit) pre-built for what functions need, so a build
+(`LINEN_REF` uses the pinned Linen 5.5.0 release commit) pre-built for what functions need, so a build
 compiles only the project and its functions. To build it locally:
 `docker build -t lun .` (or `podman build`).
 
