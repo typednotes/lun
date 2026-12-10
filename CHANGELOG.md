@@ -7,6 +7,8 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-10
+
 ### Changed
 
 - Run the invoice and all cookbook graphs, producers, and observables with
