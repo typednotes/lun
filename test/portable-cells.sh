@@ -41,7 +41,7 @@ for version in 1.0.0 1.1.0; do
 done
 keyring="$LUN_CELL_KEYRING"
 archive="$work/increment.cell"
-"$fixtures/linen" cell pack "$keyring" "$work/1.0.0.json" "$archive" >/dev/null
+"$fixtures/linen" cell pack "$keyring" "$LUN_CELL_SIGNING_KEY" "$archive" "$work/1.0.0.json" >/dev/null
 jq -c --arg archive "$archive" '.location = $archive' "$work/1.0.0.json" >"$work/archive.json"
 jq -cn --slurpfile package "$work/1.0.0.json" '{
   graph:{format:"linen.reactive.graph/1", functions:["inc"], nodes:[

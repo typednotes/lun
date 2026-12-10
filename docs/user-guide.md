@@ -9,7 +9,7 @@ the state, database, and scheduler; Lun owns compilation and execution.
 This guide explains that workflow from the user's side. It includes a
 [complete runnable cookbook](../Examples/guide/README.md), rather than requiring
 you to assemble all the snippets yourself. The examples target this checkout's
-CLI/HTTP API and Linen 5.4.0 native cell runtime.
+CLI/HTTP API and Linen 6.0.0 native cell runtime.
 
 Graph builds require an operator-provisioned compiler signing key and public
 trust root. Every computation then executes a pinned, verified native cell.
@@ -121,7 +121,7 @@ defaultTargets = ["Tutorial"]
 [[require]]
 name = "linen"
 git = "https://github.com/typednotes/linen"
-rev = "4ec06e009eb2fcebcf4073f4235f392e11516764"
+rev = "15d2922b96e9538a74a0f8d18e03d5a8b03a7841"
 
 [[lean_lib]]
 name = "Tutorial"
@@ -953,7 +953,7 @@ and clears the buffer. The next batch starts with counter `2`. A late periodic
 call skips missed samples and keeps the original clock phase.
 
 To run it locally, use the [CLI setup above](#5-build-and-call-through-the-cli),
-which uses the project's pinned Linen 5.5.0 checkout. Use the resulting
+which uses the project's pinned Linen 6.0.0 checkout. Use the resulting
 `$PROJECT` and `$LUN_BIN`:
 
 ```bash

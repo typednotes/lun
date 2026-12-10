@@ -7,6 +7,8 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-10
+
 ### Changed
 
 - Run the invoice and all cookbook graphs, producers, and observables with
@@ -15,6 +17,8 @@ Releases before 0.4.4 are described in their git tags and in `docs/release-*.md`
   shell launchers. `Examples/run.sh` offers an interactive example picker.
 - Split local example builds into a signed `.cell` archive phase and a separate
   DAG phase that reuses the same packages without signing or rebuilding them.
+- Use Linen 6.0.0 and signed TOML Cell releases. Rebuild earlier native DAG
+  artifacts and start with fresh caller state for `stateless-cells-v8`.
 
 ## [0.6.0] — 2026-12-09
 

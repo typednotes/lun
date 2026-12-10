@@ -62,7 +62,7 @@ import Linen.Text.XML
 
 namespace LunDriver
 
-def runtimeContract : String := "stateless-cells-v7"
+def runtimeContract : String := "stateless-cells-v8"
 
 open Lean Control.Monad.Effect Control.Reactive
 

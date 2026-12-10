@@ -1,7 +1,7 @@
 # Native cells in executed DAGs
 
 Every executable DAG node is a compiler-attested native cell. Named inputs
-remain caller-owned source values. Lun uses Linen 4.1's `System.Cell` manifests,
+remain caller-owned source values. Lun uses Linen 6's `System.Cell` manifests,
 verification handles and owned local workers.
 
 For the authoring-to-execution workflow, see
@@ -9,10 +9,11 @@ For the authoring-to-execution workflow, see
 
 ![Checked declarations become signed native packages. Each graph step verifies its pins before sending fresh authority to scoped workers.](figures/native-cells.svg)
 
-Lun accepts a Linen `.cell` ZIP as a local package location in a precompiled
-plan. Keep the same independently selected manifest pin and runtime profile
-when replacing a package directory with its archive.
-[Linen Cell archives](https://github.com/typednotes/linen/blob/v5.2.0/docs/cell-packages.md#exchange-a-signed-package-as-a-cell-file).
+Lun accepts a Linen 6 `.cell` release archive as a local package location in a
+precompiled plan. Keep the independently selected variant pin and runtime
+profile when using the archive made from that variant directory. For Linen 5
+archives, repackage from compiler outputs and refresh selections and locks.
+[Linen Cell archives](https://github.com/typednotes/linen/blob/v6.0.0/docs/cell-packages.md#exchange-a-signed-package-as-a-cell-file).
 
 ## Externally compiled observable graphs
 
@@ -60,8 +61,11 @@ Examples/run.sh --only invoice --phase cells --work-dir output/examples/invoice
 Examples/run.sh --only invoice --phase dag --work-dir output/examples/invoice
 ```
 
-The Cell phase prints the `Cell files:` directory. It contains `.cell` ZIP
-archives and matching `*.selection.json` files for Linen's operator commands.
+The Cell phase prints the `Cell files:` directory. It contains signed TOML
+`.cell` releases and matching `*.selection.json` files for Linen's operator
+commands. Lun generates a release name from the immutable authoring revision
+and uses version `0.0.0` for these local compiler outputs. The checked Lean
+function type supplies both the invocation signature and system specification.
 The workspace also retains `cell-keyring.gpg` and the checked Lean build
 artifacts. Keep the workspace at the same path. The second phase checks and
 compiles the DAG wiring using those artifacts, then runs the graph with the
@@ -102,7 +106,8 @@ generated wrapper, transitive dependency sources/locks, explicit object/library
 inputs and linker response/options. The toolchain identity and provisioned host
 libraries remain part of the trusted runtime profile.
 
-The canonical build request is the intent record. Its admitted function
+The intent record describes the checked entry point and includes the canonical
+build request. Its admitted function
 signatures, output constraints and Lun audit version form the static policy
 record. Runtime permission ceilings are supplied independently on every call.
 Ready status includes `cells`; computation nodes in the graph description and
@@ -130,7 +135,7 @@ after abrupt parent failure.
 The incremental algorithm, input ordering, burst budget and `nextCallAt` contract
 are unchanged. Caller-owned state additionally binds exact manifest pins. Rebuild
 legacy artifacts and begin with fresh state when adopting the
-`stateless-cells-v7` runtime. Standalone function endpoints continue to use their
+`stateless-cells-v8` runtime. Standalone function endpoints continue to use their
 audited, canonical in-process interpreter; the native-cell requirement applies
 to DAG execution.
 

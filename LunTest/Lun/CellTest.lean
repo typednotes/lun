@@ -10,6 +10,9 @@ def identityChecks : IO Unit := do
   let source ← IO.ofExcept ((System.Cell.GitSource.check "https://github.com/o/r"
     ("".pushn 'a' 40) "." "P" "P.double").mapError IO.userError)
   let contract : Contract := { source, signature := "Nat → Eff [] Nat", arity := 1, producer := false }
+  let signature := Json.parse contract.document >>= (·.getObjValAs? String "signature")
+  unless signature.toOption == some contract.signature do
+    throw (IO.userError "cell contract must expose its checked signature to the archive reader")
   let original ← contract.ref
   unless original != (← { contract with signature := "String → Eff [] Nat" }.ref) do
     throw (IO.userError "cell signature did not change its identity")
