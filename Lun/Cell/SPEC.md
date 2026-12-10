@@ -1,12 +1,12 @@
 # Native DAG cells
 
-- **S1. Compiler identity.** A successful DAG build emits Linen 4.1 version 2
-  cell manifests after the existing signature, graph and transitive closure
+- **S1. Compiler identity.** A successful DAG build emits Linen 6 native
+  variant manifests after the existing signature, graph and transitive closure
   audits and warning-free native build. Each manifest fixes the resolved Lean
   declaration, immutable Git source, ordered signature, producer shape, host
   target/toolchain, Lun ABI/audit/codec versions and executable digest/length.
   Build keys fingerprint the source, generated wrapper, dependency sources/locks
-  and explicit linker inputs/options. The canonical request records intent;
+  and explicit linker inputs/options. Intent includes the canonical request;
   its admitted signatures and Lun audit version record the static policy.
   Native payloads obey Linen's 128 MiB bound. Linux linking removes non-runtime
   ELF symbols while retaining the dynamic symbol table and loader metadata.
@@ -59,7 +59,8 @@
   and persist typed state even if they emit nothing. No wait holds a worker
   open between calls.
 - **S9. Staged local builds.** A Cell-only request signs its checked
-  declarations and publishes `.cell` archives and selections. A DAG-only
+  declarations and publishes Linen 6 `.cell` releases and selections with
+  the checked Lean type as the signature and system specification. A DAG-only
   request resolves the ready Cell build by its identical local source,
   declarations and namespace opens. It verifies those packages against the
   operator's public keyring, builds the wiring over the existing Lean build

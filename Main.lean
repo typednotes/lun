@@ -30,6 +30,14 @@ def secondsEnv (name : String) (default : Nat) : IO Nat := do
     - `LUN_ALLOW_LOCAL=1` — local mode: working folders, `file://` repositories
       and path dependencies. Enabled automatically by CLI. -/
 def main (args : List String) : IO UInt32 := do
+  if let ["--pack-cell-release", keyring, fingerprint, archive, pin, directory] := args then
+    try
+      let digest ← IO.ofExcept ((System.Cell.Digest.check pin).mapError IO.userError)
+      System.Cell.packArchive ⟨keyring⟩ fingerprint ⟨archive⟩ [(⟨digest⟩, ⟨directory⟩)]
+      return 0
+    catch error =>
+      IO.eprintln s!"lun: {error}"
+      return 1
   if args == ["--help"] || args == ["-h"] then
     IO.println "Usage: lun [serve | cli]\n\nserve (default): HTTP REST service, configured by LUN_* environment variables.\ncli: local JSON-lines requests on stdin, replies on stdout, diagnostics on stderr.\n     Builds wait by default; folders and file:// repositories are accepted.\n     LUN_WORKDIR defaults to .lun; its generated id salt persists across runs.\n\nBuilding Cells requires LUN_CELL_SIGNING_KEY (full OpenPGP fingerprint),\nLUN_CELL_SIGNING_HOME (existing compiler key directory), and\nLUN_CELL_KEYRING (trusted compiler public keys). A DAG built from existing\nCells needs only the public keyring. No keys are created automatically."
     return 0

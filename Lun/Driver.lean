@@ -40,7 +40,7 @@ def temporarySource : String := include_str "../template/LunDriver/temporary.c"
 def cellSource : String := include_str "Cell.lean"
 
 /-- Cached drivers from before bounded execution must never receive calls. -/
-def runtimeContract : String := "stateless-cells-v7"
+def runtimeContract : String := "stateless-cells-v8"
 
 /-- What a driver is generated from. -/
 structure Input where

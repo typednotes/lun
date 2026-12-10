@@ -49,7 +49,7 @@ cp "$project/lake-manifest.json" "$work/manifest.original"
 cp "$project/LocalFixture.lean" "$work/source.original"
 
 export LUN_WORKDIR="$work/lun" LUN_LIAISON_SDK_PATH="${LUN_LIAISON_SDK_PATH:-$root/.lake/packages/liaison}"
-unset LUN_ID_SALT
+unset LUN_ID_SALT GNUPGHOME
 lun="$root/.lake/build/bin/lun"
 cleanup() {
   kill ${cli:+"$cli"} ${server:+"$server"} 2>/dev/null || true
@@ -97,6 +97,16 @@ first="$(jq -r .body.id <<<"$result")"
 [[ ! -e "$project/.git" ]]
 cmp "$project/lake-manifest.json" "$work/manifest.original"
 cmp "$project/LocalFixture.lean" "$work/source.original"
+call POST /v0/builds "$(jq -c '.phase = "cells" | del(.graphs)' <<<"$spec")" 200 '.state == "ready"'
+cells="$(jq -r .body.id <<<"$result")"
+archive="$LUN_WORKDIR/builds/$cells/cells/double.cell"
+unzip -p "$archive" manifest.toml | grep -q '^format = 1$'
+[[ "$(unzip -p "$archive" system-spec.lean)" == "Nat → Eff [] Nat" ]]
+unzip -p "$archive" contract.json | jq -e '.signature == "Nat → Eff [] Nat"' >/dev/null
+call POST /v0/builds "$(jq -c '.phase = "dag"' <<<"$spec")" 200 '.state == "ready"'
+staged="$(jq -r .body.id <<<"$result")"
+call POST "/v0/builds/$staged/graphs/main" '{"inputs":{"n":6}}' 200 '.nodes[-1].output == 12'
+echo "ok - signed TOML Cell release and staged DAG reuse"
 for ignored in .git .lake .lun; do
   mkdir -p "$project/$ignored"
   touch "$project/$ignored/ignored"

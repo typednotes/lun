@@ -370,6 +370,18 @@ private def resolvedDependencies (driver : FilePath) : IO (List (String × FileP
       else pure (driver / ".lake" / "packages" / name)
     return (name, ← IO.FS.realPath root)
 
+-- Linen signs using the process's GnuPG home. Set it only in the compiler's
+-- packaging subprocess, never in the server or a generated driver.
+private def packCell (compiler : Cell.Compiler) (binding : Cell.Binding) (archive : FilePath)
+    (timeoutMs : Nat) : IO Unit := do
+  let executable ← IO.appPath
+  let home ← IO.FS.realPath compiler.home
+  let result ← System.Process.run executable.toString
+    #["--pack-cell-release", compiler.keyring.toString, compiler.fingerprint, archive.toString,
+      binding.pin.digest.hex, binding.directory] timeoutMs
+    (env := (credentialFreeEnv.filter (·.1 != "GNUPGHOME")).push ("GNUPGHOME", some home.toString))
+  unless result.ok do throw (IO.userError (result.describe "packing signed Cell release"))
+
 /-- Generate a source driver and sign its worker where requested. -/
 private def Builder.compile (b : Builder) (spec : BuildSpec) (status : Status) (p : Prepared) : IO Unit := do
   let cfg := b.cfg
@@ -405,7 +417,7 @@ private def Builder.compile (b : Builder) (spec : BuildSpec) (status : Status) (
     if spec.phase != .cells then pure bindings else
       bindings.mapM fun binding => do
         let archive := cellsDir / (binding.name ++ ".cell")
-        System.Cell.packArchive binding.pin compiler.keyring ⟨binding.directory⟩ archive
+        packCell compiler binding archive cfg.buildTimeoutMs
         let selection := Json.mkObj [("location", toJson archive.toString),
           ("pin", toJson binding.pin), ("runtime", toJson (← binding.contract.runtime))]
         IO.FS.writeFile (cellsDir / (binding.name ++ ".selection.json")) selection.pretty

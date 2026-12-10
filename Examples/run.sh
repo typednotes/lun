@@ -17,7 +17,7 @@ Usage: Examples/run.sh [--only all|invoice|cookbook] [LINEN_DIR | --linen DIR]
 
   -h, --help    Show this help and exit.
   --only SUITE  Select all, invoice, or cookbook (includes producers and observables).
-  --linen DIR   Reuse a compatible checkout (Linen 5.5.0 / Lean 4.36.0).
+  --linen DIR   Reuse a compatible checkout (Linen 6.0.0 / Lean 4.36.0).
   --phase MODE  Build Cells, build/run DAGs using existing Cells, or do both.
   --work-dir DIR Save the build workspace here, or reopen it for the DAG phase.
   --config FILE Read settings from a different file.
