@@ -4,7 +4,7 @@ defaultTargets = ["Tutorial"]
 [[require]]
 name = "linen"
 git = "https://github.com/typednotes/linen"
-rev = "15d2922b96e9538a74a0f8d18e03d5a8b03a7841"
+rev = "6529956db08f4c0d43e92b03dad3fee27d947791"
 
 [[lean_lib]]
 name = "Tutorial"

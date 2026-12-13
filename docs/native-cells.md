@@ -13,7 +13,7 @@ Lun accepts a Linen 6 `.cell` release archive as a local package location in a
 precompiled plan. Keep the independently selected variant pin and runtime
 profile when using the archive made from that variant directory. For Linen 5
 archives, repackage from compiler outputs and refresh selections and locks.
-[Linen Cell archives](https://github.com/typednotes/linen/blob/v6.0.0/docs/cell-packages.md#exchange-a-signed-package-as-a-cell-file).
+[Linen Cell archives](https://github.com/typednotes/linen/blob/v6.1.0/docs/cell-packages.md#exchange-a-signed-package-as-a-cell-file).
 
 ## Externally compiled observable graphs
 
