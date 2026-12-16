@@ -1,0 +1,20 @@
+# Project tasks. Use single-line literal strings. Inline comments appear in help.
+[build]
+default = 'strict'
+strict = 'lake build --wfail' # Build Lun and its library.
+example-client = 'lake build --wfail lun-example' # Build the example client.
+
+[test]
+default = 'lean'
+lean = 'lake test' # Lean unit tests.
+release-gate = 'bash ci/test-require-main-ci.sh' # Offline release gate regressions.
+e2e = 'bash test/e2e.sh' # Local Git builds, graphs and effects.
+local = 'bash test/local.sh' # Local snapshots, CLI restarts and HTTP.
+portable-cells = 'bash test/portable-cells.sh' # Precompiled graph hot-loading.
+runtime = 'bash test/runtime.sh' # Optional compiled broker and local PostgreSQL integration.
+
+[examples]
+default = 'invoice'
+invoice = 'bash Examples/run.sh --only invoice' # Build signed Cells and run the invoice DAG.
+cookbook = 'bash Examples/run.sh --only cookbook' # Run the guide examples, including producers and observables.
+all = 'bash Examples/run.sh --only all' # Run both projects against the same local Lun.

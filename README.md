@@ -571,6 +571,9 @@ compiles only the project and its functions. To build it locally:
 
 ## Development
 
+Run `./run.sh` for the project task menu or `./run.sh examples --help` for
+the example commands and defaults from [`run.toml`](run.toml).
+
 ```sh
 lake test                              # Lean unit tests
 bash ci/test-require-main-ci.sh         # release gate
